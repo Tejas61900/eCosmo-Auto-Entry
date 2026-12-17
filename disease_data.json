@@ -1,0 +1,197 @@
+{
+  "settings": {
+    "window_title_regex": ".*e-CosmoHealth.*",
+    "opd_details_title_regex": ".*OPD Details.*",
+    "opd_management_title_regex": ".*OPD Management.*",
+    "fill_history_of_present_illness": true,
+    "fill_general_exam": true,
+    "fill_systemic_exam": true,
+    "fill_advice": true,
+    "fill_prescription_template": true,
+    "overwrite_existing_fields": false,
+    "ask_before_saving": true,
+    "auto_save": true,
+    "print_prescription": false,
+    "fuzzy_match_threshold": 0.75,
+    "action_delay_sec": 0.35,
+    "popup_wait_sec": 4.0,
+    "gemini_api_key": "",
+    "gemini_model": "gemini-2.5-flash",
+    "gemini_fallback_enabled": true,
+    "gemini_auto_cache_approved": true,
+    "gemini_timeout_sec": 45.0
+  },
+  "defaults": {
+    "general_exam": {
+      "BP": "",
+      "Temp": "98",
+      "Pulse": "85",
+      "RR": "20",
+      "SPO2": ""
+    },
+    "systemic_exam": {
+      "CVS": "S1S2 CLEAR",
+      "CNS": "CONSCIOUS AND ORIENTED",
+      "RS": "AEBE CLEAR",
+      "PA": "SOFT ABD"
+    },
+    "advice": "HEALTY FOOD , AVOIDE SPICY FOOD"
+  },
+  "diseases": {
+    "DOURBALYA": {
+      "aliases": [
+        "dourbalya",
+        "daurbalya",
+        "dourblya"
+      ],
+      "chief_complaints": "DOURBALYA\r\nARUCHI\r\nAGNIMANDYA\r\nPINDIKOSTANA\r\nSINCE 7DAYS",
+      "prescription_template": "DAURBALYA KB"
+    },
+    "PANDU": {
+      "aliases": [
+        "pandu",
+        "panduroga",
+        "pandu roga"
+      ],
+      "chief_complaints": "Pandutwa of face, eyes, nails\r\nDaurbalya\r\nAruchi\r\nFatigue\r\nsince 2 months",
+      "prescription_template": "PANDU KB"
+    },
+    "KAMALA": {
+      "aliases": [
+        "kamala",
+        "kamla"
+      ],
+      "chief_complaints": "NAKH,NETRA,MUTRA,TWAK PITA VARNATA.\r\nARUCHI\r\nDOURBALYA\r\nSINCE 5DAYS",
+      "prescription_template": "KAMALA KB"
+    },
+    "ROMANTIKA": {
+      "aliases": [
+        "romantika"
+      ],
+      "chief_complaints": "APPEARANCE OF PIDIKA ALL OVER THE BODY\r\nJWAR\r\nDAHA ALL OVER BODY\r\nKANDU\r\nSINCE 5DAYS",
+      "prescription_template": "ROMANTIKA KB"
+    },
+    "JWARA": {
+      "aliases": [
+        "jwara",
+        "jwar",
+        "fever"
+      ],
+      "chief_complaints": "FEVER\r\nBODYACHE\r\nCOLD\r\nCOUGH\r\nSINCE 3DAYS",
+      "prescription_template": "JWARA KB"
+    },
+    "KRUMI": {
+      "aliases": [
+        "krumi",
+        "krimi"
+      ],
+      "chief_complaints": "UDARSHUL\r\nGUDKANDU\r\nARUCHI\r\nDOURBALYA\r\nSINCE 1WEEK",
+      "prescription_template": "KRUMI KB"
+    },
+    "MUMPS": {
+      "aliases": [
+        "mumps",
+        "mumpas",
+        "karnamula",
+        "pashanagardabha"
+      ],
+      "chief_complaints": "SWELLING IN NECK REGION\r\nKARNASHWED\r\nDIFFICULTY IN SWALLOWING\r\nSINCE 3DAYS",
+      "prescription_template": "MUMPS KB"
+    },
+    "ATISARA": {
+      "aliases": [
+        "atisara",
+        "atisaar",
+        "pravahika",
+        "diarrhea",
+        "loose stools"
+      ],
+      "chief_complaints": "UDARSHUL\r\nFREQUENT PASSING OF STOOLS\r\nSINCE 3DAYS",
+      "prescription_template": "ATISARA KB"
+    },
+    "CHARDI": {
+      "aliases": [
+        "chardi",
+        "chhardi",
+        "vomiting"
+      ],
+      "chief_complaints": "VOMITING\r\nHRUDAYA UTKLESH\r\nARUCHI\r\nDOURBLYA\r\nHRULLAS\r\nSINCE 2DAYS",
+      "prescription_template": "CHARDI KB"
+    },
+    "KASA": {
+      "aliases": [
+        "kasa",
+        "kaasa",
+        "cough"
+      ],
+      "chief_complaints": "KASA\r\nDOURBALYA\r\nSHWAS KASHTATA\r\nSINCE 4 DAYS",
+      "prescription_template": "KASA KB"
+    },
+    "SHWASA": {
+      "aliases": [
+        "shwasa",
+        "shwas",
+        "swasa",
+        "shwaas",
+        "tamaka shwasa"
+      ],
+      "chief_complaints": "DIFFICULTY IN BREATHING\r\nCOUGH\r\nWHEZZING\r\nRUNNING NOSE\r\nSINCE 3DAYS",
+      "prescription_template": "SHWASA KB"
+    },
+    "MALAVARODHA": {
+      "aliases": [
+        "malavarodha",
+        "malavrodha",
+        "malabaddhata",
+        "vibandha",
+        "constipation"
+      ],
+      "chief_complaints": "HARD STOOLS\r\nDIFFICULTY DURING DEFECATION\r\nSTRAINING DURING DEFECATION\r\nSINCE 5 DAYS",
+      "prescription_template": "MALAVRODHA KB"
+    }
+  },
+  "departments": {
+    "KAUMARABHRITYA": {
+      "short_code": "KB",
+      "fill_bp_spo2": false,
+      "fill_general_exam_others": false,
+      "randomize_vitals": false,
+      "use_prescription_template": true
+    },
+    "SHALAKYA": {
+      "short_code": "SL",
+      "fill_bp_spo2": true,
+      "fill_general_exam_others": true,
+      "randomize_vitals": true,
+      "use_prescription_template": false
+    },
+    "KAYACHIKITSA": {
+      "short_code": "KC",
+      "fill_bp_spo2": true,
+      "fill_general_exam_others": true,
+      "randomize_vitals": true,
+      "use_prescription_template": false
+    },
+    "PANCHAKARMA": {
+      "short_code": "PK",
+      "fill_bp_spo2": true,
+      "fill_general_exam_others": true,
+      "randomize_vitals": true,
+      "use_prescription_template": false
+    },
+    "SHALYA": {
+      "short_code": "ST",
+      "fill_bp_spo2": true,
+      "fill_general_exam_others": true,
+      "randomize_vitals": true,
+      "use_prescription_template": false
+    },
+    "PRASUTI": {
+      "short_code": "PT",
+      "fill_bp_spo2": true,
+      "fill_general_exam_others": true,
+      "randomize_vitals": true,
+      "use_prescription_template": false
+    }
+  }
+}
