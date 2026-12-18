@@ -1,0 +1,77 @@
+name: Build e-CosmoHealth Windows EXE (v3.2.0)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 (Windows)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Windows dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pywinauto pyperclip pyautogui pillow
+
+      - name: Run 16-Test QA Gate on Windows
+        run: |
+          python test_ecosmo_agents.py
+
+      - name: Compile eCosmoAutoEntry_v3.2.0.exe
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed `
+            --name "eCosmoAutoEntry_v3.2.0" `
+            --icon "app_icon.ico" `
+            --hidden-import=pywinauto `
+            --hidden-import=pywinauto.controls `
+            --hidden-import=pyperclip `
+            --hidden-import=pyautogui `
+            --hidden-import=gemini_clinical_agent `
+            --hidden-import=template_creator `
+            --hidden-import=ecosmo_auto_entry `
+            ecosmo_gui_app.py
+
+      - name: Bundle Portable EXE Folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release_pkg | Out-Null
+          Copy-Item dist/eCosmoAutoEntry_v3.2.0.exe release_pkg/
+          Copy-Item disease_data.json release_pkg/
+          Copy-Item templates_to_create.json release_pkg/
+          Copy-Item app_icon.ico release_pkg/
+          Copy-Item README_WINDOWS_APP.txt release_pkg/
+          Compress-Archive -Path release_pkg/* -DestinationPath eCosmoAutoEntry_v3.2.0_Portable_EXE.zip -Force
+
+      - name: Upload Ready-to-Run Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eCosmoAutoEntry_v3.2.0_Portable_EXE
+          path: eCosmoAutoEntry_v3.2.0_Portable_EXE.zip
+          retention-days: 30
+
+      - name: Publish GitHub Release v3.2.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.2.0
+          name: e-CosmoHealth Auto Entry v3.2.0 (Red Batman Theme Edition)
+          body: |
+            Native Windows standalone executable compiled on `windows-latest`.
+            - Live Theme Switcher: **Clinical Teal**, **Red Batman (Crimson Noir)**, and **Dark Knight (Midnight Gotham)**
+            - Custom Vector Bat-Emblem + Batcomputer / Gotham Protocol UI styling
+            - Includes Emergency **ABORT / STOP** button
+            - Verified 16/16 QA Gate tests passing on Windows (zero changes to working backend)
+          files: |
+            eCosmoAutoEntry_v3.2.0_Portable_EXE.zip
+            dist/eCosmoAutoEntry_v3.2.0.exe
