@@ -1,0 +1,80 @@
+name: Build e-CosmoHealth Windows EXE (v3.2.4)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 (Windows)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Windows dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pywinauto pyperclip pyautogui pillow
+
+      - name: Run 16-Test QA Gate on Windows
+        run: |
+          python test_ecosmo_agents.py
+
+      - name: Real Windows tkinter GUI Launch & All-3-Themes Smoke Test
+        run: |
+          python -c "import tkinter as tk, ecosmo_gui_app as g; r = tk.Tk(); r.withdraw(); app = g.ECosmoDesktopApp(r); app._switch_theme('red_batman'); app._switch_theme('dark_knight'); app._switch_theme('clinical_teal'); r.destroy(); print('PASS: Real Windows tkinter GUI + All 3 Themes verified!')"
+
+      - name: Compile eCosmoAutoEntry_v3.2.4.exe
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed `
+            --name "eCosmoAutoEntry_v3.2.4" `
+            --icon "app_icon.ico" `
+            --hidden-import=pywinauto `
+            --hidden-import=pywinauto.controls `
+            --hidden-import=pyperclip `
+            --hidden-import=pyautogui `
+            --hidden-import=gemini_clinical_agent `
+            --hidden-import=template_creator `
+            --hidden-import=ecosmo_auto_entry `
+            ecosmo_gui_app.py
+
+      - name: Bundle Portable EXE Folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release_pkg | Out-Null
+          Copy-Item dist/eCosmoAutoEntry_v3.2.4.exe release_pkg/
+          Copy-Item disease_data.json release_pkg/
+          Copy-Item templates_to_create.json release_pkg/
+          Copy-Item app_icon.ico release_pkg/
+          Copy-Item README_WINDOWS_APP.txt release_pkg/
+          Compress-Archive -Path release_pkg/* -DestinationPath eCosmoAutoEntry_v3.2.4_Portable_EXE.zip -Force
+
+      - name: Upload Ready-to-Run Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eCosmoAutoEntry_v3.2.4_Portable_EXE
+          path: eCosmoAutoEntry_v3.2.4_Portable_EXE.zip
+          retention-days: 30
+
+      - name: Publish GitHub Release v3.2.4
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.2.4
+          name: e-CosmoHealth Auto Entry v3.2.4 (Red Batman Theme — UI Hotfix Verified)
+          body: |
+            Native Windows standalone executable compiled and GUI-tested on real `windows-latest` tkinter.
+            - Fixed `tk.Listbox` `-insertbackground` TclError on startup
+            - Verified live GUI startup + switching across **Clinical Teal**, **Red Batman**, and **Dark Knight** on real Windows tkinter
+            - Zero changes to working v2 backend (`ecosmo_auto_entry.py`); 16/16 QA Gate tests passing
+          files: |
+            eCosmoAutoEntry_v3.2.4_Portable_EXE.zip
+            dist/eCosmoAutoEntry_v3.2.4.exe
