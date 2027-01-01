@@ -91,7 +91,8 @@ GEMINI_PAPER_SYSTEM_PROMPT = (
     "Rules:\n"
     "- Preserve exact patient name as written (strip Mr/Mrs/Smt/Shri prefixes).\n"
     "- Leave any unreadable or absent field as empty string \"\" (never invent vitals or medicines).\n"
-    "- For dosage, normalize BD/twice daily to '1-1' or '1-0-1', TDS to '1-1-1', OD to '0-0-1' or '1-0-0'.\n"
+    "- For dosage, normalize BD/twice daily to '1-1', TDS to '1-1-1', OD to '1-0-0', HS to '0-0-1'.\n"
+    "- For instructions/anupana, ALWAYS translate Ayurvedic/regional/clinical shorthand to standard e-CosmoHealth English terms: Su. Ushna / Koshna Jala / Sukhoshna Jala / Ushnodaka -> LUKEWARM WATER, Dugdha / Ksheera -> WITH MILK, Madhu -> WITH HONEY, Ghrita -> WITH GHEE, Pragbhakta / Abhakta / AC -> BEFORE FOOD, Pashchatbhakta / PC -> AFTER FOOD, Ratri / HS -> AT BED TIME, Lepa / Bahya / LA -> LOCAL APPLICATION.\n"
     "- Return JSON only, no markdown fences or commentary."
 )
 
@@ -235,6 +236,30 @@ def match_patient_name(
     return top_rec, round(top_score, 3), top_note
 
 
+
+def normalize_instruction_shorthand(raw_text: str) -> str:
+    """Normalize Ayurvedic/clinical shorthand (e.g. Su. Ushna / Koshna Jala) to e-CosmoHealth master-list form."""
+    txt = str(raw_text or "").strip()
+    if not txt:
+        return "AFTER FOOD"
+    low = re.sub(r"\s+", " ", txt.lower()).strip()
+    mapping = [
+        (("sukhoshna", "sukoshna", "su. ushna", "su.ushna", "su ushna", "koshna", "koshan", "ushnodaka", "ushna jal", "lukewarm", "warm water", "komat pani", "garam pani"), "LUKEWARM WATER"),
+        (("dugdha", "ksheera", "kshira", "dudh", "milk"), "WITH MILK"),
+        (("madhu", "shahad", "honey"), "WITH HONEY"),
+        (("ghrita", "ghrut", "ghee"), "WITH GHEE"),
+        (("pragbhakta", "abhakta", "nirahar", "empty stomach", "before food", "before meal", "a.c."), "BEFORE FOOD"),
+        (("pashchatbhakta", "adhobhakta", "after food", "after meal", "p.c."), "AFTER FOOD"),
+        (("nishi", "ratrou", "ratri", "bed time", "bedtime", "at night", "h.s."), "AT BED TIME"),
+        (("lepa", "bahya", "local application", "apply locally", "external", "l/a"), "LOCAL APPLICATION"),
+        (("gandusha", "kavala", "gargle"), "FOR GARGLE"),
+    ]
+    for keys, canonical in mapping:
+        for k in keys:
+            if k in low:
+                return canonical
+    return txt.upper()
+
 def normalize_casualty_record(raw: Dict[str, Any], source: str = "text") -> Dict[str, Any]:
     """Normalize a parsed Casualty OPD paper dict into canonical schema."""
     if not isinstance(raw, dict):
@@ -263,7 +288,7 @@ def normalize_casualty_record(raw: Dict[str, Any], source: str = "text") -> Dict
                 "dosage": str(med.get("dosage") or med.get("dose") or "1-1").strip(),
                 "duration": re.sub(r"[^0-9]", "", str(med.get("duration") or "5")) or "5",
                 "qty": re.sub(r"[^0-9]", "", str(med.get("qty") or "10")) or "10",
-                "instructions": str(med.get("instructions") or "AFTER FOOD").strip().upper(),
+                "instructions": normalize_instruction_shorthand(str(med.get("instructions") or "AFTER FOOD")),
             })
 
     patient_name = normalize_patient_name(str(raw.get("patient_name") or raw.get("name") or ""))
@@ -443,6 +468,13 @@ def _parse_single_block_offline(block: str) -> Optional[Dict[str, Any]]:
             dur = dur_m.group(1)
             clean_m = (clean_m[:dur_m.start()] + clean_m[dur_m.end():]).strip(" ,|-")
 
+        # Extract inline anupana / instruction phrase (e.g. "with Koshna Jala", "before food")
+        instr = "AFTER FOOD"
+        im = re.search(r"\b(?:with|anupan[a]?|before\s+food|after\s+food|sukhoshna|koshna|su\.?\s*ushna|ushnodak[a]?|lukewarm|warm\s+water|madhu|dugdha|ghrita|lepa|at\s+night|bed\s*time)\b.*$", clean_m, re.IGNORECASE)
+        if im:
+            instr = normalize_instruction_shorthand(im.group(0))
+            clean_m = clean_m[:im.start()].strip(" ,|-")
+
         # Keep clean medicine name
         med_name = re.sub(r"\s{2,}", " ", clean_m).strip(" ,|-").upper()
         if med_name:
@@ -451,7 +483,7 @@ def _parse_single_block_offline(block: str) -> Optional[Dict[str, Any]]:
                 "dosage": dosage,
                 "duration": dur,
                 "qty": "10",
-                "instructions": "AFTER FOOD",
+                "instructions": instr,
             })
 
     if not rec["patient_name"] and not rec["provisional_diagnosis"] and not rec["chief_complaints"]:

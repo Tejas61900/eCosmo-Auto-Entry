@@ -1176,5 +1176,38 @@ class TestFourAgentCosmo(unittest.TestCase):
         self.assertEqual(recs[1]["patient_name"], "SUNITA KULKARNI")
         self.assertIn("CASUALTY", self.config["departments"])
 
+
+    def test_29_dynamic_ayurvedic_instruction_resolver(self):
+        """v3.5.1: Dynamic resolver maps Su. Ushna / Koshna Jala / Sukhoshna Jala -> LUKEWARM WATER before generic AFTER."""
+        for phrase in ("Su. Ushna", "Koshna Jala", "Sukhoshna Jala", "Ushnodaka"):
+            canon, queries = app_mod.resolve_instruction_candidates(phrase)
+            self.assertEqual(canon, "LUKEWARM WATER", f"phrase={phrase}")
+            self.assertEqual(queries[0], "LUKE", f"phrase={phrase}")
+            self.assertLess(queries.index("LUKE"), queries.index("AFTER"), f"LUKE must beat AFTER for {phrase}")
+
+        self.assertEqual(app_mod.resolve_instruction_candidates("Madhu")[0], "WITH HONEY")
+        self.assertEqual(app_mod.resolve_instruction_candidates("Dugdha")[0], "WITH MILK")
+        self.assertEqual(app_mod.resolve_instruction_candidates("Pragbhakta")[0], "BEFORE FOOD")
+        self.assertEqual(app_mod.resolve_instruction_candidates("Lepa locally")[0], "LOCAL APPLICATION")
+
+    def test_30_casualty_offline_parser_normalizes_anupana(self):
+        """v3.5.1: Casualty offline parser automatically normalizes inline Ayurvedic anupana to e-CosmoHealth English."""
+        import casualty_paper_agent
+
+        sample = (
+            "Patient Name: Rahul D Shirole\n"
+            "Diagnosis: Vibandha\n"
+            "C/O: Hard stools since 3 days\n"
+            "Rx:\n"
+            "1. TRIPHALA CHURNA 1-1 x 5 days with Koshna Jala\n"
+            "2. SITOPALADI CHURNA 1-1 x 5 days with Madhu\n"
+        )
+        recs, _ = casualty_paper_agent.parse_opd_paper_text(sample, settings={}, use_ai=False)
+        self.assertEqual(len(recs), 1)
+        meds = recs[0]["medicines"]
+        self.assertEqual(len(meds), 2)
+        self.assertEqual(meds[0]["instructions"], "LUKEWARM WATER")
+        self.assertEqual(meds[1]["instructions"], "WITH HONEY")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

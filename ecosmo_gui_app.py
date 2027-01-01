@@ -1,5 +1,5 @@
 """
-e-CosmoHealth Auto Entry — v3.5.0 (Windows Desktop App)
+e-CosmoHealth Auto Entry — v3.5.1 (Windows Desktop App)
 -------------------------------------------------------
 Modern Windows 11 clinical desktop GUI built purely on Python standard-library
 tkinter + ttk (Python 3.8+ compatible, zero extra GUI dependencies, PyInstaller
@@ -45,8 +45,8 @@ TEMPLATES_PATH = APP_DIR / "templates_to_create.json"
 LOG_PATH = APP_DIR / "automation_log.txt"
 ICON_PATH = APP_DIR / "app_icon.ico"
 
-APP_TITLE = "e-CosmoHealth Auto Entry — v3.5.0 (Windows Desktop App)"
-APP_VERSION = "v3.5.0"
+APP_TITLE = "e-CosmoHealth Auto Entry — v3.5.1 (Windows Desktop App)"
+APP_VERSION = "v3.5.1"
 
 DEFAULT_DEPARTMENTS: List[str] = [
     "KAUMARABHRITYA",
@@ -1022,7 +1022,7 @@ def show_pro_confirm_save_modal(
 
 
 class ECosmoDesktopApp:
-    """Windows 11 style clinical desktop GUI for e-CosmoHealth Auto Entry v3.5.0."""
+    """Windows 11 style clinical desktop GUI for e-CosmoHealth Auto Entry v3.5.1."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -2096,7 +2096,7 @@ class ECosmoDesktopApp:
     # View 2: Gemini AI Setup
     # -----------------------------------------------------------------------
     # -----------------------------------------------------------------------
-    # VIEW 1B: CASUALTY WRITTEN OPD PAPERS (v3.5.0 — 3-Theme Safe)
+    # VIEW 1B: CASUALTY WRITTEN OPD PAPERS (v3.5.1 — 3-Theme Safe)
     # -----------------------------------------------------------------------
     def _build_casualty_view(self, parent: tk.Widget) -> tk.Frame:
         view = tk.Frame(parent, bg=COLORS["bg_main"])

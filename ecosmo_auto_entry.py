@@ -94,6 +94,140 @@ class PatientContext:
 SPEED_SCALE: float = 0.45
 
 
+
+INSTRUCTION_SYNONYM_RULES: List[Tuple[Tuple[str, ...], str, List[str]]] = [
+    (
+        (
+            "sukhoshna", "sukoshna", "sukhoshn", "su. ushna", "su.ushna", "su ushna",
+            "koshna", "koshan", "ushnodaka", "ushnodak", "ushna jala", "ushna jal",
+            "garm pani", "garam pani", "komat pani", "lukewarm", "luke warm",
+            "warm water", "tepid water", "hot water",
+        ),
+        "LUKEWARM WATER",
+        ["LUKE", "LUKEWARM", "WARM", "WATER"],
+    ),
+    (
+        ("dugdha", "ksheera", "kshira", "dudh", "doodh", "milk"),
+        "WITH MILK",
+        ["MILK", "WITH MILK"],
+    ),
+    (
+        ("madhu", "shahad", "honey"),
+        "WITH HONEY",
+        ["HONE", "HONEY", "WITH HONEY"],
+    ),
+    (
+        ("ghrita", "ghrut", "ghee"),
+        "WITH GHEE",
+        ["GHEE", "WITH GHEE"],
+    ),
+    (
+        (
+            "pragbhakta", "abhakta", "nirahar", "empty stomach", "before food",
+            "before meal", "before breakfast", "a.c.", "upashi",
+        ),
+        "BEFORE FOOD",
+        ["BEFO", "BEFORE", "EMPTY"],
+    ),
+    (
+        (
+            "pashchatbhakta", "adhobhakta", "after food", "after meal",
+            "post meal", "p.c.", "jevanantar",
+        ),
+        "AFTER FOOD",
+        ["AFTE", "AFTER"],
+    ),
+    (
+        ("nishi", "ratrou", "ratri", "bed time", "bedtime", "at night", "h.s."),
+        "AT BED TIME",
+        ["BED", "AT BED", "NIGHT"],
+    ),
+    (
+        ("lepa", "bahya", "local application", "local apply", "apply locally", "external", "abhyanga", "l/a"),
+        "LOCAL APPLICATION",
+        ["LOCA", "LOCAL", "APPLY", "EXTE"],
+    ),
+    (
+        ("gandusha", "kavala", "gargle", "mouthwash"),
+        "FOR GARGLE",
+        ["GARG", "MOUT"],
+    ),
+    (
+        ("nasya", "nasal drop", "ear drop", "eye drop"),
+        "DROPS",
+        ["DROP", "NASA", "EAR", "EYE"],
+    ),
+    (
+        ("swedana", "steam", "inhalation"),
+        "STEAM INHALATION",
+        ["STEA", "INHA"],
+    ),
+    (
+        ("jala", "jal", "pani", "water"),
+        "WITH WATER",
+        ["WATE", "WATER"],
+    ),
+]
+
+
+def resolve_instruction_candidates(raw_instruction: str) -> Tuple[str, List[str]]:
+    """
+    Dynamically map Ayurvedic / Sanskrit / clinical shorthand instructions
+    (e.g., 'Su. Ushna', 'Koshna Jala', 'Sukhoshna Jala') to e-CosmoHealth's
+    standard master-list form ('LUKEWARM WATER') and ordered Filter Criteria prefixes.
+    """
+    raw = str(raw_instruction or "").strip()
+    if not raw:
+        return "", []
+    low = re.sub(r"\s+", " ", raw.lower()).strip()
+    # Handle short standalone codes like AC / PC / HS / LA cleanly via word boundaries
+    tokens = set(re.findall(r"[a-z]+", low))
+
+    matched_canonical = ""
+    sem_queries: List[str] = []
+
+    for keywords, canonical, prefixes in INSTRUCTION_SYNONYM_RULES:
+        hit = False
+        for kw in keywords:
+            if kw in low:
+                hit = True
+                break
+        if hit:
+            if not matched_canonical:
+                matched_canonical = canonical
+            for pq in prefixes:
+                if pq not in sem_queries:
+                    sem_queries.append(pq)
+
+    if not matched_canonical:
+        if "ac" in tokens:
+            matched_canonical = "BEFORE FOOD"
+            sem_queries.extend(["BEFO", "BEFORE"])
+        elif "pc" in tokens:
+            matched_canonical = "AFTER FOOD"
+            sem_queries.extend(["AFTE", "AFTER"])
+        elif "hs" in tokens:
+            matched_canonical = "AT BED TIME"
+            sem_queries.extend(["BED", "NIGHT"])
+        elif "la" in tokens:
+            matched_canonical = "LOCAL APPLICATION"
+            sem_queries.extend(["LOCA", "LOCAL"])
+
+    raw_upper = raw.upper()
+    if not matched_canonical:
+        matched_canonical = raw_upper
+        sem_queries.append(raw_upper[:4])
+    else:
+        if raw_upper[:4] and raw_upper[:4] not in sem_queries:
+            sem_queries.append(raw_upper[:4])
+
+    # Generic safe fallbacks ONLY after all semantic matches
+    for fb in ("LUKE", "WARM", "AFTER", "BEFOR", "LOCAL", "WATER"):
+        if fb not in sem_queries:
+            sem_queries.append(fb)
+
+    return matched_canonical, sem_queries
+
 def _wait(seconds: float) -> None:
     """Scale short UI waits by SPEED_SCALE with a safe WinForms floor."""
     if seconds <= 0:
@@ -1390,6 +1524,15 @@ class CosmoAutomator:
             if raw_upper in ("1-0-1", "1-0-1 BD", "BD", "TWICE DAILY", "1-1"):
                 raw = "1-1"
                 raw_upper = "1-1"
+            elif raw_upper in ("TDS", "TID", "THRICE DAILY", "1-1-1"):
+                raw = "1-1-1"
+                raw_upper = "1-1-1"
+            elif raw_upper in ("HS", "H.S.", "AT NIGHT", "0-0-1"):
+                raw = "0-0-1"
+                raw_upper = "0-0-1"
+            elif raw_upper in ("OD", "ONCE DAILY", "1-0-0"):
+                raw = "1-0-0"
+                raw_upper = "1-0-0"
             queries = [raw_upper[:5], raw_upper[:3], "1-1", "10 ML BD", "1tsp bd", "1"]
         elif field_label == "Duration":
             digits = re.sub(r"[^0-9]", "", raw_upper)
@@ -1398,7 +1541,10 @@ class CosmoAutomator:
                 queries.append(digits)
             queries.extend(["7", "10", "15", "1"])
         elif field_label == "Instructions":
-            queries = [raw_upper[:4], "AFTER", "BEFOR", "WARM", "LOCAL", "WATER"]
+            canonical_instr, queries = resolve_instruction_candidates(raw)
+            if canonical_instr:
+                raw = canonical_instr
+                raw_upper = canonical_instr.upper()
         else:
             words = [w for w in re.split(r"\s+", raw_upper) if len(w) >= 3]
             queries = [raw_upper[:4], raw_upper[:3]]
