@@ -1,0 +1,19 @@
+{
+  "note": "Add your Shalakya (SL) or any other department templates here. Medicine, Dosage, Duration, and Instructions MUST match items in e-CosmoHealth's Filter Criteria master list.",
+  "templates": [
+    {
+      "disease": "CATARACT",
+      "department_code": "SL",
+      "template_name": "CATARACT SL",
+      "medicines": [
+        {
+          "medicine": "TRIPHALA GUGGULU",
+          "qty": "2",
+          "dosage": "1-1-1",
+          "duration": "7 DAY",
+          "instructions": "WITH MADHU"
+        }
+      ]
+    }
+  ]
+}

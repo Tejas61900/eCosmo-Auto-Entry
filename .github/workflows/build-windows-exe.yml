@@ -1,0 +1,81 @@
+name: Build e-CosmoHealth Windows EXE (v3.4.2)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 (Windows)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Windows dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pywinauto pyperclip pyautogui pillow
+
+      - name: Run 21-Test QA Gate on Windows
+        run: |
+          python test_ecosmo_agents.py
+
+      - name: Real Windows tkinter GUI Launch & All-3-Themes Smoke Test
+        timeout-minutes: 3
+        run: |
+          python -c "import tkinter as tk, ecosmo_gui_app as g; r = tk.Tk(); r.withdraw(); app = g.ECosmoDesktopApp(r); app.save_mode_var.set('Full Auto-Save (Hands-Free)'); app._on_save_mode_changed(); done = []; app._run_in_worker('smoke-connect', lambda: done.append(1)); r.after(800, r.quit); r.mainloop(); assert done == [1] and not app.is_busy, f'worker check failed: done={done}, busy={app.is_busy}'; app._switch_theme('red_batman'); hud = g.FloatingProgressHUD(r, 'Test Batch', 5, lambda: None, 'red_batman', auto_save_mode='auto_all', on_toggle_pause=app._toggle_pause); hud.update_status('Patient 2/5', 'Auto-saving...', 2, 1, 0, 0); hud.toggle_compact(); hud.toggle_compact(); g.show_mini_toast(r, 'Saved #1 — KASA', 'OK', 50); hud.close(); app._switch_theme('dark_knight'); app._switch_theme('clinical_teal'); r.destroy(); print('PASS: Real Windows tkinter GUI + Connect Worker + Auto-Save + HUD Mini-Mode + Toast + All 3 Themes verified!')"
+
+      - name: Compile eCosmoAutoEntry_v3.4.2.exe
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed `
+            --name "eCosmoAutoEntry_v3.4.2" `
+            --icon "app_icon.ico" `
+            --hidden-import=pywinauto `
+            --hidden-import=pywinauto.controls `
+            --hidden-import=pyperclip `
+            --hidden-import=pyautogui `
+            --hidden-import=gemini_clinical_agent `
+            --hidden-import=template_creator `
+            --hidden-import=ecosmo_auto_entry `
+            ecosmo_gui_app.py
+
+      - name: Bundle Portable EXE Folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release_pkg | Out-Null
+          Copy-Item dist/eCosmoAutoEntry_v3.4.2.exe release_pkg/
+          Copy-Item disease_data.json release_pkg/
+          Copy-Item templates_to_create.json release_pkg/
+          Copy-Item app_icon.ico release_pkg/
+          Copy-Item README_WINDOWS_APP.txt release_pkg/
+          Compress-Archive -Path release_pkg/* -DestinationPath eCosmoAutoEntry_v3.4.2_Portable_EXE.zip -Force
+
+      - name: Upload Ready-to-Run Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eCosmoAutoEntry_v3.4.2_Portable_EXE
+          path: eCosmoAutoEntry_v3.4.2_Portable_EXE.zip
+          retention-days: 30
+
+      - name: Publish GitHub Release v3.4.2
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.4.2
+          name: e-CosmoHealth Auto Entry v3.4.2 (Connect Hotfix + Auto-Save Verified)
+          body: |
+            Native Windows standalone executable compiled and GUI-tested on real `windows-latest` tkinter.
+            - Fixed `AttributeError: 'ECosmoDesktopApp' object has no attribute 'driver'` when clicking Connect (`self.driver` -> `self.automator`)
+            - Verified `_run_in_worker` inside live `mainloop()`, Auto-Save, HUD Mini-Mode, Toast, and all 3 themes on real Windows tkinter
+            - 21/21 QA Gate tests passing
+          files: |
+            eCosmoAutoEntry_v3.4.2_Portable_EXE.zip
+            dist/eCosmoAutoEntry_v3.4.2.exe
