@@ -2125,11 +2125,12 @@ class ECosmoDesktopApp:
         body.pack(fill=tk.BOTH, expand=True, pady=(0, 14))
 
         # Card 1: Paper Input (Paste Text or Import Photos)
-        input_card = self._make_card(body, padding=14)
+        input_card = self._make_card(body, padx=14, pady=12)
         input_card.pack(fill=tk.X, pady=(0, 12))
+        input_inner = input_card.winfo_children()[0]
 
         tk.Label(
-            input_card,
+            input_inner,
             text="1. Paste Written OPD Paper Text (1 or Multiple Patients) or Import Photo(s)",
             bg=COLORS["card_bg"],
             fg=COLORS["text_primary"],
@@ -2137,7 +2138,7 @@ class ECosmoDesktopApp:
             anchor="w",
         ).pack(fill=tk.X, pady=(0, 6))
 
-        txt_wrap = tk.Frame(input_card, bg=COLORS["card_bg"])
+        txt_wrap = tk.Frame(input_inner, bg=COLORS["card_bg"])
         txt_wrap.pack(fill=tk.X)
         self.casualty_text = tk.Text(
             txt_wrap,
@@ -2155,21 +2156,31 @@ class ECosmoDesktopApp:
         self.casualty_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         txt_scroll.pack(side=tk.RIGHT, fill=tk.Y)
 
-        in_btn_row = tk.Frame(input_card, bg=COLORS["card_bg"])
+        in_btn_row = tk.Frame(input_inner, bg=COLORS["card_bg"])
         in_btn_row.pack(fill=tk.X, pady=(10, 0))
 
         self._make_button(
             in_btn_row,
             "Import Paper Photo(s)",
             self._on_casualty_import_photos,
-            kind="secondary",
+            bg=COLORS["btn_secondary_bg"],
+            fg=COLORS["btn_secondary_fg"],
+            hover_bg=COLORS.get("btn_secondary_hover", COLORS["card_border"]),
+            font_size=9,
+            padx=12,
+            pady=6,
         ).pack(side=tk.LEFT, padx=(0, 8))
 
         self._make_button(
             in_btn_row,
             "Parse Papers (AI / Text)",
             self._on_casualty_parse_papers,
-            kind="primary",
+            bg=COLORS["accent"],
+            fg=COLORS["accent_fg"],
+            hover_bg=COLORS["accent_hover"],
+            font_size=9,
+            padx=14,
+            pady=6,
         ).pack(side=tk.LEFT, padx=(0, 12))
 
         self.casualty_photo_label_var = tk.StringVar(
@@ -2184,10 +2195,11 @@ class ECosmoDesktopApp:
         ).pack(side=tk.LEFT)
 
         # Card 2: Parsed Patient Queue Table
-        queue_card = self._make_card(body, padding=14)
+        queue_card = self._make_card(body, padx=14, pady=12)
         queue_card.pack(fill=tk.BOTH, expand=True)
+        queue_inner = queue_card.winfo_children()[0]
 
-        q_hdr = tk.Frame(queue_card, bg=COLORS["card_bg"])
+        q_hdr = tk.Frame(queue_inner, bg=COLORS["card_bg"])
         q_hdr.pack(fill=tk.X, pady=(0, 6))
         self.casualty_queue_title_var = tk.StringVar(value=f"2. Parsed Casualty Patient Queue ({len(self.casualty_papers)} loaded)")
         tk.Label(
@@ -2199,7 +2211,7 @@ class ECosmoDesktopApp:
             anchor="w",
         ).pack(side=tk.LEFT)
 
-        tree_wrap = tk.Frame(queue_card, bg=COLORS["card_bg"])
+        tree_wrap = tk.Frame(queue_inner, bg=COLORS["card_bg"])
         tree_wrap.pack(fill=tk.BOTH, expand=True)
 
         cols = ("name", "diagnosis", "meds", "status")
@@ -2226,13 +2238,56 @@ class ECosmoDesktopApp:
         tree_scroll.pack(side=tk.RIGHT, fill=tk.Y)
 
         # Action Bar
-        act_row = tk.Frame(queue_card, bg=COLORS["card_bg"])
+        act_row = tk.Frame(queue_inner, bg=COLORS["card_bg"])
         act_row.pack(fill=tk.X, pady=(10, 0))
 
-        self._make_button(act_row, "Edit Selected", self._on_casualty_edit_selected, kind="secondary").pack(side=tk.LEFT, padx=(0, 8))
-        self._make_button(act_row, "Remove Selected", self._on_casualty_remove_selected, kind="secondary").pack(side=tk.LEFT, padx=(0, 8))
-        self._make_button(act_row, "Clear All", self._on_casualty_clear_all, kind="danger").pack(side=tk.LEFT, padx=(0, 8))
-        self._make_button(act_row, "Run Casualty Batch", self._on_casualty_run_batch, kind="batch").pack(side=tk.RIGHT)
+        self._make_button(
+            act_row,
+            "Edit Selected",
+            self._on_casualty_edit_selected,
+            bg=COLORS["btn_secondary_bg"],
+            fg=COLORS["btn_secondary_fg"],
+            hover_bg=COLORS.get("btn_secondary_hover", COLORS["card_border"]),
+            font_size=9,
+            padx=12,
+            pady=6,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        self._make_button(
+            act_row,
+            "Remove Selected",
+            self._on_casualty_remove_selected,
+            bg=COLORS["btn_secondary_bg"],
+            fg=COLORS["btn_secondary_fg"],
+            hover_bg=COLORS.get("btn_secondary_hover", COLORS["card_border"]),
+            font_size=9,
+            padx=12,
+            pady=6,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        self._make_button(
+            act_row,
+            "Clear All",
+            self._on_casualty_clear_all,
+            bg=COLORS["btn_danger_bg"],
+            fg="#FFFFFF",
+            hover_bg=COLORS.get("btn_danger_hover", COLORS["btn_danger_bg"]),
+            font_size=9,
+            padx=12,
+            pady=6,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        self._make_button(
+            act_row,
+            "Run Casualty Batch",
+            self._on_casualty_run_batch,
+            bg=COLORS["btn_batch_bg"],
+            fg="#FFFFFF",
+            hover_bg=COLORS["btn_batch_hover"],
+            font_size=10,
+            padx=16,
+            pady=7,
+        ).pack(side=tk.RIGHT)
 
         self._refresh_casualty_tree()
         return view
@@ -2308,7 +2363,7 @@ class ECosmoDesktopApp:
                     if hasattr(self, "casualty_photo_label_var"):
                         self.casualty_photo_label_var.set("No photos selected")
                     self._refresh_casualty_tree()
-                    self._show_toast("Casualty Queue Updated", f"Added {len(parsed_new)} patient paper(s).", kind="ok")
+                    show_mini_toast(self.root, f"Added {len(parsed_new)} Casualty paper(s)", kind="OK")
                 else:
                     messagebox.showwarning(
                         "No Patients Parsed",
@@ -2368,8 +2423,28 @@ class ECosmoDesktopApp:
 
         btn_bar = tk.Frame(frm, bg=COLORS["card_bg"])
         btn_bar.pack(fill=tk.X)
-        self._make_button(btn_bar, "Save Changes", _save_edit, kind="primary").pack(side=tk.RIGHT, padx=(8, 0))
-        self._make_button(btn_bar, "Cancel", dlg.destroy, kind="secondary").pack(side=tk.RIGHT)
+        self._make_button(
+            btn_bar,
+            "Save Changes",
+            _save_edit,
+            bg=COLORS["accent"],
+            fg=COLORS["accent_fg"],
+            hover_bg=COLORS["accent_hover"],
+            font_size=9,
+            padx=12,
+            pady=6,
+        ).pack(side=tk.RIGHT, padx=(8, 0))
+        self._make_button(
+            btn_bar,
+            "Cancel",
+            dlg.destroy,
+            bg=COLORS["btn_secondary_bg"],
+            fg=COLORS["btn_secondary_fg"],
+            hover_bg=COLORS.get("btn_secondary_hover", COLORS["card_border"]),
+            font_size=9,
+            padx=12,
+            pady=6,
+        ).pack(side=tk.RIGHT)
 
     def _on_casualty_remove_selected(self) -> None:
         sel = self.casualty_tree.selection() if hasattr(self, "casualty_tree") else ()
