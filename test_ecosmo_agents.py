@@ -880,5 +880,301 @@ class TestFourAgentCosmo(unittest.TestCase):
             app_mod.ask_save_confirmation = orig_ask
 
 
+
+    def test_22_start_row_uia_auto_setup_toggle(self):
+        """v3.5.0: Start Sr.No=5 works identically with auto_setup_opd=False and True, scrolling to top when False."""
+        for auto_flag in (False, True):
+            drv = app_mod.CosmoAutomator(self.config)
+            sup = app_mod.SupervisorAgent(drv)
+            drv.bring_to_front = lambda: None
+            drv.close_help_if_open = lambda: None
+            drv.get_opd_details_window = lambda timeout=0.5, require_ready=False: None
+            drv.find_selected_row_index = lambda rows: 0
+            drv.get_row_signature = lambda r: r.window_text()
+            scrolled_top = []
+            drv.scroll_patient_table_to_top = lambda mw: scrolled_top.append(True)
+
+            mgmt = FakeControl("Window", "OPD Management")
+            grid = FakeControl("Table", "DataGridView")
+            fake_rows = [FakeControl("DataItem", f"Row {i}") for i in range(6)]
+
+            sup.navigator.prepare_opd_management = lambda opd_date=None, department="KAUMARABHRITYA", auto_load=True: mgmt
+            sup.navigator.locate_grid_and_rows = lambda: (mgmt, grid, fake_rows)
+            opened_rows = []
+            def _open_pt(mgmt_win, g, row_ctrl, idx, step_down_first=False):
+                opened_rows.append(idx)
+                return FakeControl("Window", "OPD Details")
+            sup.navigator.open_single_patient = _open_pt
+            sup.navigator.exit_patient = lambda: True
+            sup._supervise_open_patient = lambda ctx: "DRY_RUN"
+
+            stats = sup.run_batch(count=2, dry_run=True, countdown_sec=0, start_row=5, auto_setup_opd=auto_flag)
+            self.assertEqual(opened_rows, [4, 5], f"Failed for auto_setup_opd={auto_flag}")
+            self.assertEqual(stats["DRY_RUN"], 2)
+            if not auto_flag:
+                self.assertEqual(len(scrolled_top), 1)
+
+    def test_23_start_row_keyboard_mode_and_overflow(self):
+        """v3.5.0: Start Sr.No steps down cleanly in keyboard-only mode AND when start_row > visible UIA rows."""
+        for visible_count in (0, 3):
+            drv = app_mod.CosmoAutomator(self.config)
+            sup = app_mod.SupervisorAgent(drv)
+            drv.bring_to_front = lambda: None
+            drv.close_help_if_open = lambda: None
+            drv.get_opd_details_window = lambda timeout=0.5, require_ready=False: None
+            drv.scroll_patient_table_to_top = lambda mw: None
+            drv.get_row_signature = lambda r: r.window_text()
+
+            mgmt = FakeControl("Window", "OPD Management")
+            grid = FakeControl("Table", "DataGridView")
+            fake_rows = [FakeControl("DataItem", f"Row {i}") for i in range(visible_count)]
+
+            sup.navigator.prepare_opd_management = lambda opd_date=None, department="KAUMARABHRITYA", auto_load=True: mgmt
+            sup.navigator.locate_grid_and_rows = lambda: (mgmt, grid, fake_rows)
+
+            key_events = []
+            orig_send = app_mod.keyboard.send_keys
+            try:
+                def _fake_send(keys):
+                    key_events.append(keys)
+                app_mod.keyboard.send_keys = _fake_send
+
+                opened_rows = []
+                def _open_pt(mgmt_win, g, row_ctrl, idx, step_down_first=False):
+                    opened_rows.append((idx, row_ctrl is None))
+                    return FakeControl("Window", "OPD Details")
+                sup.navigator.open_single_patient = _open_pt
+                sup.navigator.exit_patient = lambda: True
+                sup._supervise_open_patient = lambda ctx: "DRY_RUN"
+
+                stats = sup.run_batch(count=1, dry_run=True, countdown_sec=0, start_row=5, auto_setup_opd=False)
+                self.assertEqual(key_events.count("{DOWN}"), 4, f"visible_count={visible_count}")
+                self.assertEqual(opened_rows, [(4, True)], f"visible_count={visible_count}")
+                self.assertEqual(stats["DRY_RUN"], 1)
+            finally:
+                app_mod.keyboard.send_keys = orig_send
+
+    def test_24_casualty_name_matching_and_rejection(self):
+        """v3.5.0: Casualty patient name matcher handles exact, middle-initial, reordered, fuzzy typo, and rejects mismatches."""
+        import casualty_paper_agent
+
+        queue = [
+            casualty_paper_agent.normalize_casualty_record({
+                "patient_name": "Mr. Rahul D Shirole",
+                "provisional_diagnosis": "ACUTE GASTRITIS",
+            }),
+            casualty_paper_agent.normalize_casualty_record({
+                "patient_name": "Smt. Sunita Kulkarni",
+                "provisional_diagnosis": "JWARA",
+            }),
+        ]
+
+        # Exact normalized
+        m1 = casualty_paper_agent.match_patient_name("RAHUL D SHIROLE", queue)
+        self.assertIsNotNone(m1)
+        self.assertEqual(m1[0]["patient_name"], "RAHUL D SHIROLE")
+
+        # Missing middle initial
+        m2 = casualty_paper_agent.match_patient_name("RAHUL SHIROLE", queue)
+        self.assertIsNotNone(m2)
+        self.assertGreaterEqual(m2[1], 0.90)
+
+        # Reordered first/last
+        m3 = casualty_paper_agent.match_patient_name("SHIROLE RAHUL", queue)
+        self.assertIsNotNone(m3)
+
+        # Minor typo in surname
+        m4 = casualty_paper_agent.match_patient_name("RAHUL SHIRLOE", queue)
+        self.assertIsNotNone(m4)
+
+        # Strict rejection of completely different name
+        self.assertIsNone(casualty_paper_agent.match_patient_name("AMIT PATIL", queue))
+        # Strict rejection of same first name + different surname (no single-token false positive!)
+        self.assertIsNone(casualty_paper_agent.match_patient_name("RAHUL PATIL", queue))
+
+    def test_25_casualty_paper_fills_all_sections_with_defaults(self):
+        """v3.5.0: Casualty paper fills Diagnosis, CC, HPI, Vitals, Systemic, Advice, and falls back to defaults for missing fields."""
+        import casualty_paper_agent
+
+        full_paper = casualty_paper_agent.normalize_casualty_record({
+            "patient_name": "RAHUL D SHIROLE",
+            "provisional_diagnosis": "ACUTE GASTRITIS",
+            "chief_complaints": "ABDOMINAL PAIN\nBURNING SENSATION\nSINCE 1 DAY",
+            "history": "H/O SPICY FOOD INTAKE LAST NIGHT",
+            "general_exam": {"BP": "130/84", "Temp": "99", "Pulse": "88", "RR": "20", "SPO2": "99", "Others": "EPIGASTRIC TENDERNESS"},
+            "systemic_exam": {"CVS": "S1S2 NORMAL", "CNS": "CONSCIOUS", "RS": "CLEAR", "PA": "TENDER EPIGASTRIUM"},
+            "medicines": [{"medicine": "AVIPATTIKAR CHURNA", "dosage": "1-1", "duration": "5", "qty": "10", "instructions": "BEFORE FOOD"}],
+            "advice": "BLAND DIET, AVOID SPICY FOOD",
+        })
+        partial_paper = casualty_paper_agent.normalize_casualty_record({
+            "patient_name": "ANITA DESHMUKH",
+            "provisional_diagnosis": "VIRAL FEVER",
+            "chief_complaints": "FEVER SINCE 2 DAYS",
+        })
+
+        for paper, expect_bp in ((full_paper, "130/84"), (partial_paper, "")):
+            drv = app_mod.CosmoAutomator(self.config)
+            drv.is_in_modify_mode = lambda w: True
+            drv.ensure_modify_mode = lambda w: True
+            drv.select_tab = lambda w, name: True
+            drv.read_patient_name = lambda w: paper["patient_name"]
+
+            written_texts = []
+            written_bps = []
+            written_nums = []
+            fake_box = FakeControl("Edit", "Box")
+            fake_box._rect = FakeRect(0, 0, 400, 120)
+            drv.get_main_multiline_box = lambda w: fake_box
+            drv.get_tab_edit_boxes = lambda w: [fake_box, fake_box, fake_box, fake_box]
+            drv.get_general_exam_top_boxes = lambda w: [fake_box, fake_box, fake_box, fake_box, fake_box]
+            drv.read_edit_text = lambda ctrl, allow_clipboard_fallback=False: ""
+            def _rec_text(ctrl, txt):
+                written_texts.append(txt)
+                return True
+            def _rec_bp(ctrl, txt):
+                written_bps.append(txt)
+                return True
+            def _rec_num(ctrl, txt):
+                written_nums.append(txt)
+                return True
+            drv.set_edit_text = _rec_text
+            drv.set_bp_text = _rec_bp
+            drv.set_numeric_text = _rec_num
+
+            ctx = app_mod.PatientContext(
+                department="CASUALTY",
+                dept_short="CA",
+                details_win=FakeControl("Window", "OPD Details"),
+                casualty_papers=[paper],
+            )
+            ok = app_mod.ClinicalEntryAgent(drv).run(ctx)
+            self.assertTrue(ok)
+            self.assertIn("Provisional Diagnosis", ctx.filled_summary)
+            self.assertIn("Chief Complaints", ctx.filled_summary)
+            self.assertIn("History (HPI)", ctx.filled_summary)
+            self.assertIn("Advice", ctx.filled_summary)
+            if expect_bp:
+                self.assertIn(expect_bp, written_bps)
+                self.assertIn("H/O SPICY FOOD INTAKE LAST NIGHT", written_texts)
+            else:
+                self.assertTrue(len(written_bps) >= 1)
+
+    def test_26_casualty_unmatched_patient_skips_cleanly(self):
+        """v3.5.0: Unmatched Casualty patient skips cleanly without saving or overwriting any field."""
+        import casualty_paper_agent
+
+        queue = [
+            casualty_paper_agent.normalize_casualty_record({
+                "patient_name": "RAHUL D SHIROLE",
+                "provisional_diagnosis": "ACUTE GASTRITIS",
+                "chief_complaints": "PAIN",
+            })
+        ]
+        drv = app_mod.CosmoAutomator(self.config)
+        drv.is_in_modify_mode = lambda w: True
+        drv.ensure_modify_mode = lambda w: True
+        drv.select_tab = lambda w, name: True
+        drv.read_patient_name = lambda w: "UNKNOWN PATIENT"
+        fake_box = FakeControl("Edit", "Box")
+        drv.get_main_multiline_box = lambda w: fake_box
+        drv.read_edit_text = lambda ctrl, allow_clipboard_fallback=False: ""
+
+        writes = []
+        def _rec_write(ctrl, txt):
+            writes.append(txt)
+            return True
+        drv.set_edit_text = _rec_write
+        clicked_buttons = []
+        def _rec_btn(w, name):
+            clicked_buttons.append(name)
+            return True
+        drv.click_button = _rec_btn
+
+        sup = app_mod.SupervisorAgent(drv)
+        drv._is_usable_window = lambda w: True
+        ctx = app_mod.PatientContext(
+            department="CASUALTY",
+            dept_short="CA",
+            details_win=FakeControl("Window", "OPD Details"),
+            casualty_papers=queue,
+        )
+        status = sup._supervise_open_patient(ctx)
+        self.assertEqual(status, "SKIPPED_UNKNOWN")
+        self.assertEqual(len(writes), 0)
+        self.assertNotIn("Save", clicked_buttons)
+
+    def test_27_casualty_disabled_for_non_casualty_depts(self):
+        """v3.5.0 Zero-Regression: Non-Casualty departments (KB, SHALAKYA) never invoke Casualty matcher even if queue exists."""
+        import casualty_paper_agent
+
+        calls = []
+        orig_match = casualty_paper_agent.match_patient_name
+        try:
+            def _spy_match(name, recs, min_score=0.84):
+                calls.append(name)
+                return orig_match(name, recs, min_score=min_score)
+            casualty_paper_agent.match_patient_name = _spy_match
+
+            for dept, short_c in (("KAUMARABHRITYA", "KB"), ("SHALAKYA", "SL")):
+                drv = app_mod.CosmoAutomator(self.config)
+                drv.is_in_modify_mode = lambda w: True
+                drv.ensure_modify_mode = lambda w: True
+                drv.select_tab = lambda w, name: True
+                fake_box = FakeControl("Edit", "Box")
+                drv.get_main_multiline_box = lambda w: fake_box
+                drv.get_tab_edit_boxes = lambda w: [fake_box, fake_box, fake_box, fake_box]
+                drv.get_general_exam_top_boxes = lambda w: [fake_box, fake_box, fake_box, fake_box, fake_box]
+                drv.read_edit_text = lambda ctrl, allow_clipboard_fallback=False: "KASA" if allow_clipboard_fallback else ""
+                drv.set_edit_text = lambda ctrl, txt: True
+                drv.set_bp_text = lambda ctrl, txt: True
+                drv.set_numeric_text = lambda ctrl, txt: True
+
+                ctx = app_mod.PatientContext(
+                    department=dept,
+                    dept_short=short_c,
+                    details_win=FakeControl("Window", "OPD Details"),
+                    casualty_papers=[{"patient_name": "RAHUL D SHIROLE", "provisional_diagnosis": "ACUTE GASTRITIS"}],
+                )
+                ok = app_mod.ClinicalEntryAgent(drv).run(ctx)
+                self.assertTrue(ok)
+                self.assertEqual(ctx.disease_key, "KASA")
+            self.assertEqual(len(calls), 0)
+        finally:
+            casualty_paper_agent.match_patient_name = orig_match
+
+    def test_28_casualty_ast_and_offline_parser_smoke(self):
+        """v3.5.0: Priya AST check passes on casualty_paper_agent.py and offline multi-patient text parser works."""
+        import ast
+        import builtins
+        import casualty_paper_agent
+
+        c_path = Path(__file__).resolve().parent / "casualty_paper_agent.py"
+        tree = ast.parse(c_path.read_text(encoding="utf-8"), filename=str(c_path))
+        self.assertIsNotNone(tree)
+
+        # Verify offline multi-patient parser with zero network calls
+        sample = (
+            "Patient Name: Mr. Rahul D Shirole\n"
+            "Diagnosis: Acute Gastritis\n"
+            "C/O: Abdominal pain since 1 day\n"
+            "BP: 124/80 Pulse: 82 Temp: 98 SPO2: 99\n"
+            "Rx:\n"
+            "1. AVIPATTIKAR CHURNA 1-1 x 5 days\n"
+            "Advice: Avoid spicy food\n"
+            "---\n"
+            "Patient Name: Sunita Kulkarni\n"
+            "Diagnosis: Viral Fever\n"
+            "C/O: Fever and bodyache\n"
+            "Rx:\n"
+            "1. SUDARSHAN GHANVATI 1-1 x 3 days\n"
+        )
+        recs, note = casualty_paper_agent.parse_opd_paper_text(sample, settings={}, use_ai=False)
+        self.assertEqual(len(recs), 2)
+        self.assertEqual(recs[0]["patient_name"], "RAHUL D SHIROLE")
+        self.assertEqual(recs[0]["general_exam"]["BP"], "124/80")
+        self.assertEqual(len(recs[0]["medicines"]), 1)
+        self.assertEqual(recs[1]["patient_name"], "SUNITA KULKARNI")
+        self.assertIn("CASUALTY", self.config["departments"])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

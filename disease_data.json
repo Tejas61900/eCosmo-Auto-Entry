@@ -192,6 +192,13 @@
       "fill_general_exam_others": true,
       "randomize_vitals": true,
       "use_prescription_template": false
+    },
+    "CASUALTY": {
+      "short_code": "CA",
+      "fill_bp_spo2": true,
+      "fill_general_exam_others": true,
+      "randomize_vitals": true,
+      "use_prescription_template": false
     }
   }
 }

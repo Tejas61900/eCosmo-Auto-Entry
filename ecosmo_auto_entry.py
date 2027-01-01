@@ -85,6 +85,8 @@ class PatientContext:
     prescription_loaded: bool = False
     status: str = ""
     error_reason: str = ""
+    patient_name: str = ""
+    casualty_papers: Optional[List[Dict[str, Any]]] = None
 
 
 
@@ -874,6 +876,48 @@ class CosmoAutomator:
                 _wait(max(self.delay, 0.4))
                 return
         raise RuntimeError(f"Tab '{tab_name}' not found in OPD Details.")
+
+    def read_patient_name(self, details_win) -> str:
+        """Read Patient Name Edit above OPD Details Tab control without touching tabs or focus."""
+        try:
+            tab_ctrl = self.get_tab_control(details_win)
+            tab_top = tab_ctrl.rectangle().top if tab_ctrl is not None else 260
+            header_edits = []
+            for e in details_win.descendants(control_type="Edit"):
+                try:
+                    r = e.rectangle()
+                    if e.is_visible() and r.bottom <= tab_top + 4 and r.width() > 30:
+                        header_edits.append((r, e))
+                except Exception:
+                    continue
+            if not header_edits:
+                return ""
+            # Preferred: match left-side Text label containing "patient" and "name"
+            for lbl in details_win.descendants(control_type="Text"):
+                try:
+                    txt = (lbl.window_text() or "").strip().lower()
+                    lr = lbl.rectangle()
+                    if lr.bottom <= tab_top + 4 and "patient" in txt and "name" in txt:
+                        cands = []
+                        for r, e in header_edits:
+                            if abs(r.top - lr.top) <= 18 and r.left >= lr.right - 8:
+                                cands.append((r.left, e))
+                        if cands:
+                            cands.sort(key=lambda item: item[0])
+                            val = self.read_edit_text(cands[0][1], allow_clipboard_fallback=False)
+                            if val:
+                                return val.strip()
+                except Exception:
+                    continue
+            # Fallback: header Edits sorted top-to-bottom, left-to-right (Entry No, Case Paper No, Patient Name)
+            header_edits.sort(key=lambda item: (item[0].top // 18, item[0].left))
+            if len(header_edits) >= 3:
+                target = header_edits[2][1]
+            else:
+                target = max(header_edits, key=lambda item: item[0].width())[1]
+            return self.read_edit_text(target, allow_clipboard_fallback=False).strip()
+        except Exception:
+            return ""
 
     def get_tab_edit_boxes(self, details_win):
         """
@@ -1790,6 +1834,10 @@ class NavigatorAgent:
                 if detected == prev_idx and last_sig and self.driver.get_row_signature(rows[detected]) == last_sig:
                     return detected + 1
                 return detected
+            if last_sig:
+                for pos, r_ctrl in enumerate(rows):
+                    if self.driver.get_row_signature(r_ctrl) == last_sig:
+                        return pos + 1
             return prev_idx + 1
         # Skipped / dry-run / user-skipped / error -> advance manually by +1
         return prev_idx + 1
@@ -1813,6 +1861,9 @@ class ClinicalEntryAgent:
             return False
         ctx.we_clicked_modify = not was_already_modifying
 
+        is_casualty = (ctx.department or "").strip().upper() == "CASUALTY"
+        overwrite = bool(self.driver.settings.get("overwrite_existing_fields", False))
+
         # 2. Read Provisional Diagnosis from the large multiline box
         self.driver.select_tab(details_win, "Provisional Diagnosis")
         diag_box = self.driver.get_main_multiline_box(details_win)
@@ -1826,31 +1877,76 @@ class ClinicalEntryAgent:
             raise FocusGuardViolation("Provisional Diagnosis read returned OPD Management table text.")
 
         ctx.diagnosis_text = diagnosis_text
-        log(f"  [Agent 2: Clinical] Provisional Diagnosis found: {diagnosis_text!r}")
 
-        disease_key, disease_entry, match_note = match_disease(
-            diagnosis_text, self.driver.diseases, fuzzy_threshold=self.driver.fuzzy_threshold
-        )
-        if not disease_key and self.gemini.is_available():
-            log(f"  [Agent 2: Clinical] '{diagnosis_text}' not in local JSON — querying Gemini AI ({self.gemini.model})...")
-            disease_key, disease_entry, match_note = self.gemini.generate_disease_entry(
-                diagnosis_text, department=ctx.department, dept_short=ctx.dept_short
+        if is_casualty:
+            # Isolated CASUALTY written OPD paper intake & patient name matching
+            import casualty_paper_agent
+
+            patient_name = self.driver.read_patient_name(details_win)
+            ctx.patient_name = patient_name
+            log(f"  [Agent 2: Clinical] [CASUALTY] Patient Name read: {patient_name!r} | Existing Diagnosis: {diagnosis_text!r}")
+            paper_queue = ctx.casualty_papers if isinstance(ctx.casualty_papers, list) else []
+            matched = casualty_paper_agent.match_patient_name(patient_name, paper_queue)
+            if matched is None:
+                ctx.status = "SKIPPED_UNKNOWN"
+                log(f"  [Agent 2: Clinical] [CASUALTY] [SKIP] No matching written OPD paper for patient: {patient_name!r}")
+                return False
+
+            matched_rec, match_score, name_match_note = matched
+            matched_rec["match_status"] = f"MATCHED ({int(round(match_score * 100))}%)"
+
+            # Optional secondary KB lookup for any blank paper fields
+            paper_diag = str(matched_rec.get("provisional_diagnosis") or diagnosis_text or "").strip()
+            kb_entry = {}
+            if paper_diag:
+                kb_key, kb_dict, _ = match_disease(
+                    paper_diag, self.driver.diseases, fuzzy_threshold=self.driver.fuzzy_threshold
+                )
+                if kb_key and isinstance(kb_dict, dict):
+                    kb_entry = kb_dict
+
+            disease_key, disease_entry, match_note = casualty_paper_agent.build_casualty_disease_entry(
+                matched_rec, defaults=self.driver.defaults, kb_entry=kb_entry
             )
+            match_note = f"{match_note} [{name_match_note} {int(round(match_score * 100))}%]"
+            ctx.diagnosis_text = disease_entry.get("provisional_diagnosis") or diagnosis_text or disease_key
+            ctx.disease_key = disease_key
+            ctx.disease_entry = disease_entry
+            ctx.match_note = match_note
+            ctx.template_name = disease_entry.get("prescription_template", "") or f"{disease_key} CA"
+            log(f"  [Agent 2: Clinical] [CASUALTY] Matched paper -> {ctx.patient_name!r} ({match_note})")
+
+            # Fill Provisional Diagnosis from written OPD paper if empty (or overwrite enabled)
+            paper_diag_text = str(disease_entry.get("provisional_diagnosis") or "").strip()
+            if paper_diag_text and (overwrite or not diagnosis_text.strip()):
+                if ctx.dry_run or self.driver.set_edit_text(diag_box, paper_diag_text):
+                    ctx.filled_summary.append("Provisional Diagnosis")
+                    log("  [Agent 2: Clinical] [CASUALTY] Provisional Diagnosis -> " + ("would fill" if ctx.dry_run else "filled."))
+        else:
+            log(f"  [Agent 2: Clinical] Provisional Diagnosis found: {diagnosis_text!r}")
+
+            disease_key, disease_entry, match_note = match_disease(
+                diagnosis_text, self.driver.diseases, fuzzy_threshold=self.driver.fuzzy_threshold
+            )
+            if not disease_key and self.gemini.is_available():
+                log(f"  [Agent 2: Clinical] '{diagnosis_text}' not in local JSON — querying Gemini AI ({self.gemini.model})...")
+                disease_key, disease_entry, match_note = self.gemini.generate_disease_entry(
+                    diagnosis_text, department=ctx.department, dept_short=ctx.dept_short
+                )
+                if not disease_key:
+                    log(f"  [Agent 2: Clinical] Gemini fallback unavailable ({match_note}).")
+
             if not disease_key:
-                log(f"  [Agent 2: Clinical] Gemini fallback unavailable ({match_note}).")
+                ctx.status = "SKIPPED_UNKNOWN"
+                log(f"  [Agent 2: Clinical] [SKIP] No matching disease in disease_data.json for: {diagnosis_text!r}")
+                return False
 
-        if not disease_key:
-            ctx.status = "SKIPPED_UNKNOWN"
-            log(f"  [Agent 2: Clinical] [SKIP] No matching disease in disease_data.json for: {diagnosis_text!r}")
-            return False
+            ctx.disease_key = disease_key
+            ctx.disease_entry = disease_entry
+            ctx.match_note = match_note
+            ctx.template_name = disease_entry.get("prescription_template", "") or f"{disease_key} KB"
+            log(f"  [Agent 2: Clinical] Matched disease: {disease_key} ({match_note}) -> Template: {ctx.template_name}")
 
-        ctx.disease_key = disease_key
-        ctx.disease_entry = disease_entry
-        ctx.match_note = match_note
-        ctx.template_name = disease_entry.get("prescription_template", "") or f"{disease_key} KB"
-        log(f"  [Agent 2: Clinical] Matched disease: {disease_key} ({match_note}) -> Template: {ctx.template_name}")
-
-        overwrite = bool(self.driver.settings.get("overwrite_existing_fields", False))
         cc_text = disease_entry.get("chief_complaints", "")
 
         # 3. Chief Complaints
@@ -1865,13 +1961,14 @@ class ClinicalEntryAgent:
                         log("  [Agent 2: Clinical] Chief Complaints -> " + ("would fill" if ctx.dry_run else "filled."))
 
         # 4. History (HPI)
-        if self.driver.settings.get("fill_history_of_present_illness", True) and cc_text:
+        hpi_text = (disease_entry.get("history") or cc_text) if is_casualty else cc_text
+        if self.driver.settings.get("fill_history_of_present_illness", True) and hpi_text:
             self.driver.select_tab(details_win, "History")
             hist_edits = self.driver.get_tab_edit_boxes(details_win)
             if hist_edits:
                 existing_hpi = self.driver.read_edit_text(hist_edits[0], allow_clipboard_fallback=False)
                 if overwrite or not existing_hpi:
-                    if ctx.dry_run or self.driver.set_edit_text(hist_edits[0], cc_text):
+                    if ctx.dry_run or self.driver.set_edit_text(hist_edits[0], hpi_text):
                         ctx.filled_summary.append("History (HPI)")
                         log("  [Agent 2: Clinical] History (HPI) -> " + ("would fill" if ctx.dry_run else "filled."))
 
@@ -1884,7 +1981,12 @@ class ClinicalEntryAgent:
             randomize_vitals = bool(dept_prof.get("randomize_vitals", False))
             fill_others = bool(dept_prof.get("fill_general_exam_others", False))
 
-            if randomize_vitals:
+            if is_casualty and isinstance(disease_entry.get("general_exam"), dict):
+                vitals = generate_random_normal_vitals() if randomize_vitals else dict(self.driver.defaults.get("general_exam", {}))
+                for vk, vv in disease_entry["general_exam"].items():
+                    if str(vv or "").strip():
+                        vitals[vk] = str(vv).strip()
+            elif randomize_vitals:
                 vitals = generate_random_normal_vitals()
             else:
                 vitals = dict(self.driver.defaults.get("general_exam", {}))
@@ -1937,7 +2039,11 @@ class ClinicalEntryAgent:
         if self.driver.settings.get("fill_systemic_exam", True):
             self.driver.select_tab(details_win, "Systemic Exam")
             sys_edits = self.driver.get_tab_edit_boxes(details_win)
-            sys_defaults = self.driver.defaults.get("systemic_exam", {})
+            sys_defaults = dict(self.driver.defaults.get("systemic_exam", {}))
+            if is_casualty and isinstance(disease_entry.get("systemic_exam"), dict):
+                for sk, sv in disease_entry["systemic_exam"].items():
+                    if str(sv or "").strip():
+                        sys_defaults[sk] = str(sv).strip()
             sys_fields = [
                 (0, "CVS", sys_defaults.get("CVS", "S1S2 CLEAR")),
                 (1, "CNS", sys_defaults.get("CNS", "CONSCIOUS AND ORIENTED")),
@@ -2170,7 +2276,12 @@ class SupervisorAgent:
             except Exception:
                 pass
 
-    def run_single_open_patient(self, dry_run: bool = False, department: str = "KAUMARABHRITYA") -> str:
+    def run_single_open_patient(
+        self,
+        dry_run: bool = False,
+        department: str = "KAUMARABHRITYA",
+        casualty_papers: Optional[List[Dict[str, Any]]] = None,
+    ) -> str:
         """Supervise Agents 2 & 3 on an already-open OPD Details window (Options 1 & 2)."""
         self.driver.bring_to_front()
         self.driver.close_help_if_open()
@@ -2185,6 +2296,7 @@ class SupervisorAgent:
             department=department,
             dept_short=self.get_dept_short_code(department),
             details_win=details_win,
+            casualty_papers=casualty_papers if (department or "").strip().upper() == "CASUALTY" else None,
         )
         return self._supervise_open_patient(ctx)
 
@@ -2240,6 +2352,7 @@ class SupervisorAgent:
         department: str = "KAUMARABHRITYA",
         auto_setup_opd: bool = True,
         start_row: int = 1,
+        casualty_papers: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, int]:
         """Supervise Agents 1, 2, and 3 across N patients one by one (Option 3)."""
         start_row = max(1, int(start_row or 1))
@@ -2281,25 +2394,37 @@ class SupervisorAgent:
             log("[Supervisor] [ERROR] Could not open or find 'OPD Management' window.")
             return stats
 
+        # v3.5.0 Start Sr.No fix: when start_row > 1, always reset table to top (Sr.No 1)
+        # even if auto_setup_opd=False, so row offset is guaranteed accurate.
+        if start_row > 1 and not auto_setup_opd:
+            try:
+                self.driver.scroll_patient_table_to_top(mgmt_win)
+            except Exception:
+                pass
+
         mgmt_win, grid, rows = self.navigator.locate_grid_and_rows()
-        if rows:
+        use_keyboard_nav = False
+        if rows and start_row <= len(rows):
             if start_row > 1:
-                idx = min(start_row - 1, max(0, len(rows) - 1))
+                idx = start_row - 1
             else:
                 detected = self.driver.find_selected_row_index(rows)
                 idx = 0 if auto_setup_opd else (detected if detected >= 0 else 0)
-            log(f"[Supervisor] Found {len(rows)} visible patient rows; starting at row #{idx + 1}.")
+            log(f"[Supervisor] Found {len(rows)} visible patient rows; starting at Sr.No #{idx + 1}.")
         else:
+            # Either UIA returned 0 rows OR start_row exceeds currently visible viewport rows.
+            # Step cleanly from Sr.No 1 down to exact start_row via keyboard {DOWN}.
+            use_keyboard_nav = True
             idx = max(0, start_row - 1)
-            if idx > 0 and grid is not None:
-                log(f"[Supervisor] Stepping down {idx} row(s) to start at Sr.No #{start_row}...")
+            if idx > 0:
+                log(f"[Supervisor] Stepping down {idx} row(s) from Sr.No 1 to start at Sr.No #{start_row}...")
                 for _ in range(idx):
                     try:
                         keyboard.send_keys("{DOWN}")
-                        _wait(0.12)
+                        _wait(0.10)
                     except Exception:
                         break
-            log(f"[Supervisor] Using keyboard Enter/Down navigation on the OPD patient table (Row #{idx + 1} start).")
+            log(f"[Supervisor] Using keyboard Enter/Down navigation on the OPD patient table (Sr.No #{idx + 1} start).")
 
         processed = 0
         last_status: Optional[str] = None
@@ -2320,7 +2445,7 @@ class SupervisorAgent:
 
             step_down_first = False
             row_ctrl = None
-            if rows:
+            if rows and not use_keyboard_nav:
                 idx = self.navigator.compute_next_row_index(rows, idx, last_status, last_sig)
                 if idx >= len(rows):
                     log(f"[Supervisor] Reached end of visible rows ({len(rows)} rows). Stopping.")
@@ -2359,6 +2484,7 @@ class SupervisorAgent:
                 department=department,
                 dept_short=self.get_dept_short_code(department),
                 details_win=details_win,
+                casualty_papers=casualty_papers if (department or "").strip().upper() == "CASUALTY" else None,
             )
             status = self._supervise_open_patient(ctx)
             stats[status] = stats.get(status, 0) + 1

@@ -1,4 +1,4 @@
-name: Build e-CosmoHealth Windows EXE (v3.4.3)
+name: Build e-CosmoHealth Windows EXE (v3.5.0)
 
 on:
   workflow_dispatch:
@@ -25,25 +25,26 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller pywinauto pyperclip pyautogui pillow
 
-      - name: Run 21-Test QA Gate on Windows
+      - name: Run 28-Test QA Gate on Windows
         run: |
           python test_ecosmo_agents.py
 
       - name: Real Windows tkinter GUI Launch & All-3-Themes Smoke Test
         timeout-minutes: 3
         run: |
-          python -c "import tkinter as tk, ecosmo_gui_app as g; r = tk.Tk(); r.withdraw(); app = g.ECosmoDesktopApp(r); app.save_mode_var.set('Full Auto-Save (Hands-Free)'); app._on_save_mode_changed(); done = []; app._run_in_worker('smoke-connect', lambda: done.append(1)); r.after(800, r.quit); r.mainloop(); assert done == [1] and not app.is_busy, f'worker check failed: done={done}, busy={app.is_busy}'; app._switch_theme('red_batman'); hud = g.FloatingProgressHUD(r, 'Test Batch', 5, lambda: None, 'red_batman', auto_save_mode='auto_all', on_toggle_pause=app._toggle_pause); hud.update_status('Patient 2/5', 'Auto-saving...', 2, 1, 0, 0); hud.toggle_compact(); hud.toggle_compact(); g.show_mini_toast(r, 'Saved #1 — KASA', 'OK', 50); hud.close(); app._switch_theme('dark_knight'); app._switch_theme('clinical_teal'); r.destroy(); print('PASS: Real Windows tkinter GUI + Connect Worker + Auto-Save + HUD Mini-Mode + Toast + All 3 Themes verified!')"
+          python -c "import tkinter as tk, ecosmo_gui_app as g; r = tk.Tk(); r.withdraw(); app = g.ECosmoDesktopApp(r); app._switch_view('casualty'); app._switch_view('dashboard'); app.save_mode_var.set('Full Auto-Save (Hands-Free)'); app._on_save_mode_changed(); done = []; app._run_in_worker('smoke-connect', lambda: done.append(1)); r.after(800, r.quit); r.mainloop(); assert done == [1] and not app.is_busy, f'worker check failed: done={done}, busy={app.is_busy}'; app._switch_theme('red_batman'); app._switch_view('casualty'); hud = g.FloatingProgressHUD(r, 'Test Batch', 5, lambda: None, 'red_batman', auto_save_mode='auto_all', on_toggle_pause=app._toggle_pause); hud.update_status('Patient 2/5', 'Auto-saving...', 2, 1, 0, 0); hud.toggle_compact(); hud.toggle_compact(); g.show_mini_toast(r, 'Saved #1 — KASA', 'OK', 50); hud.close(); app._switch_theme('dark_knight'); app._switch_view('casualty'); app._switch_theme('clinical_teal'); r.destroy(); print('PASS: Real Windows tkinter GUI + Casualty Tab + Connect Worker + Auto-Save + HUD Mini-Mode + Toast + All 3 Themes verified!')"
 
-      - name: Compile eCosmoAutoEntry_v3.4.3.exe
+      - name: Compile eCosmoAutoEntry_v3.5.0.exe
         run: |
           python -m PyInstaller --noconfirm --onefile --windowed `
-            --name "eCosmoAutoEntry_v3.4.3" `
+            --name "eCosmoAutoEntry_v3.5.0" `
             --icon "app_icon.ico" `
             --hidden-import=pywinauto `
             --hidden-import=pywinauto.controls `
             --hidden-import=pyperclip `
             --hidden-import=pyautogui `
             --hidden-import=gemini_clinical_agent `
+            --hidden-import=casualty_paper_agent `
             --hidden-import=template_creator `
             --hidden-import=ecosmo_auto_entry `
             ecosmo_gui_app.py
@@ -52,30 +53,31 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release_pkg | Out-Null
-          Copy-Item dist/eCosmoAutoEntry_v3.4.3.exe release_pkg/
+          Copy-Item dist/eCosmoAutoEntry_v3.5.0.exe release_pkg/
           Copy-Item disease_data.json release_pkg/
           Copy-Item templates_to_create.json release_pkg/
           Copy-Item app_icon.ico release_pkg/
           Copy-Item README_WINDOWS_APP.txt release_pkg/
-          Compress-Archive -Path release_pkg/* -DestinationPath eCosmoAutoEntry_v3.4.3_Portable_EXE.zip -Force
+          Compress-Archive -Path release_pkg/* -DestinationPath eCosmoAutoEntry_v3.5.0_Portable_EXE.zip -Force
 
       - name: Upload Ready-to-Run Windows EXE Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: eCosmoAutoEntry_v3.4.3_Portable_EXE
-          path: eCosmoAutoEntry_v3.4.3_Portable_EXE.zip
+          name: eCosmoAutoEntry_v3.5.0_Portable_EXE
+          path: eCosmoAutoEntry_v3.5.0_Portable_EXE.zip
           retention-days: 30
 
-      - name: Publish GitHub Release v3.4.3
+      - name: Publish GitHub Release v3.5.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.4.3
-          name: e-CosmoHealth Auto Entry v3.4.3 (Connect Hotfix + Auto-Save Verified)
+          tag_name: v3.5.0
+          name: e-CosmoHealth Auto Entry v3.5.0 (Start Sr.No Fix + Casualty Written OPD Paper Engine)
           body: |
             Native Windows standalone executable compiled and GUI-tested on real `windows-latest` tkinter.
-            - Fixed `AttributeError: 'ECosmoDesktopApp' object has no attribute 'driver'` when clicking Connect (`self.driver` -> `self.automator`)
-            - Verified `_run_in_worker` inside live `mainloop()`, Auto-Save, HUD Mini-Mode, Toast, and all 3 themes on real Windows tkinter
-            - 21/21 QA Gate tests passing
+            - Fixed `Start Sr.No` batch starting offset (always resets to Sr.No 1 when `start_row > 1`, eliminates silent viewport clamping via keyboard stepping, and improves post-save row tracking)
+            - Added isolated `CASUALTY` department + `Casualty Papers` sidebar tab (paste text or import JPG/PNG paper photos via Gemini Vision OCR + strict patient name matching + auto-fill all clinical fields)
+            - Zero-regression isolation guaranteed for all 6 existing departments (`KAUMARABHRITYA`, `SHALAKYA`, `KAYACHIKITSA`, `PANCHAKARMA`, `SHALYA`, `PRASUTI`)
+            - 28/28 QA Gate tests + live Windows tkinter 3-theme smoke test passing
           files: |
-            eCosmoAutoEntry_v3.4.3_Portable_EXE.zip
-            dist/eCosmoAutoEntry_v3.4.3.exe
+            eCosmoAutoEntry_v3.5.0_Portable_EXE.zip
+            dist/eCosmoAutoEntry_v3.5.0.exe

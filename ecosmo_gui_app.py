@@ -1,5 +1,5 @@
 """
-e-CosmoHealth Auto Entry — v3.4.3 (Windows Desktop App)
+e-CosmoHealth Auto Entry — v3.5.0 (Windows Desktop App)
 -------------------------------------------------------
 Modern Windows 11 clinical desktop GUI built purely on Python standard-library
 tkinter + ttk (Python 3.8+ compatible, zero extra GUI dependencies, PyInstaller
@@ -25,7 +25,7 @@ import ctypes
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
@@ -45,8 +45,8 @@ TEMPLATES_PATH = APP_DIR / "templates_to_create.json"
 LOG_PATH = APP_DIR / "automation_log.txt"
 ICON_PATH = APP_DIR / "app_icon.ico"
 
-APP_TITLE = "e-CosmoHealth Auto Entry — v3.4.3 (Windows Desktop App)"
-APP_VERSION = "v3.4.3"
+APP_TITLE = "e-CosmoHealth Auto Entry — v3.5.0 (Windows Desktop App)"
+APP_VERSION = "v3.5.0"
 
 DEFAULT_DEPARTMENTS: List[str] = [
     "KAUMARABHRITYA",
@@ -55,6 +55,7 @@ DEFAULT_DEPARTMENTS: List[str] = [
     "PANCHAKARMA",
     "SHALYA",
     "PRASUTI",
+    "CASUALTY",
 ]
 
 
@@ -1021,7 +1022,7 @@ def show_pro_confirm_save_modal(
 
 
 class ECosmoDesktopApp:
-    """Windows 11 style clinical desktop GUI for e-CosmoHealth Auto Entry v3.4.3."""
+    """Windows 11 style clinical desktop GUI for e-CosmoHealth Auto Entry v3.5.0."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -1058,6 +1059,8 @@ class ECosmoDesktopApp:
         self.current_view_name = "dashboard"
         self.nav_buttons: Dict[str, tk.Button] = {}
         self.views: Dict[str, tk.Frame] = {}
+        self.casualty_papers: List[Dict[str, Any]] = []
+        self.casualty_photo_paths: List[str] = []
 
         # Dashboard controls
         self.dept_var = tk.StringVar(value="KAUMARABHRITYA")
@@ -1217,6 +1220,27 @@ class ECosmoDesktopApp:
             lightcolor=COLORS["accent"],
             darkcolor=COLORS["accent"],
             thickness=10,
+        )
+        style.configure(
+            "Casualty.Treeview",
+            background=COLORS["input_bg"],
+            fieldbackground=COLORS["input_bg"],
+            foreground=COLORS["input_fg"],
+            rowheight=26,
+            borderwidth=0,
+            font=(FONT_FAMILY, 9),
+        )
+        style.configure(
+            "Casualty.Treeview.Heading",
+            background=COLORS["btn_secondary_bg"],
+            foreground=COLORS["text_primary"],
+            font=(FONT_FAMILY, 9, "bold"),
+            relief="flat",
+        )
+        style.map(
+            "Casualty.Treeview",
+            background=[("selected", COLORS["accent"])],
+            foreground=[("selected", COLORS["accent_fg"])],
         )
 
     # -----------------------------------------------------------------------
@@ -1417,6 +1441,7 @@ class ECosmoDesktopApp:
         # Navigation items
         nav_items: List[Tuple[str, str]] = [
             ("dashboard", "  OPD Automation"),
+            ("casualty", "  Casualty Papers"),
             ("gemini", "  Gemini AI Setup"),
             ("diseases", "  Disease & Clinical Data"),
             ("templates", "  Prescription Templates"),
@@ -1509,8 +1534,9 @@ class ECosmoDesktopApp:
         self.content_host = tk.Frame(self.root, bg=COLORS["bg_main"])
         self.content_host.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
 
-        # Build 4 views
+        # Build 5 views
         self.views["dashboard"] = self._build_dashboard_view(self.content_host)
+        self.views["casualty"] = self._build_casualty_view(self.content_host)
         self.views["gemini"] = self._build_gemini_view(self.content_host)
         self.views["diseases"] = self._build_diseases_view(self.content_host)
         self.views["templates"] = self._build_templates_view(self.content_host)
@@ -2069,6 +2095,312 @@ class ECosmoDesktopApp:
     # -----------------------------------------------------------------------
     # View 2: Gemini AI Setup
     # -----------------------------------------------------------------------
+    # -----------------------------------------------------------------------
+    # VIEW 1B: CASUALTY WRITTEN OPD PAPERS (v3.5.0 — 3-Theme Safe)
+    # -----------------------------------------------------------------------
+    def _build_casualty_view(self, parent: tk.Widget) -> tk.Frame:
+        view = tk.Frame(parent, bg=COLORS["bg_main"])
+
+        # Top Header
+        hdr = tk.Frame(view, bg=COLORS["bg_main"], padx=22, pady=14)
+        hdr.pack(fill=tk.X)
+        tk.Label(
+            hdr,
+            text="Casualty Written OPD Papers",
+            bg=COLORS["bg_main"],
+            fg=COLORS["text_primary"],
+            font=(FONT_FAMILY, 16, "bold"),
+            anchor="w",
+        ).pack(fill=tk.X)
+        tk.Label(
+            hdr,
+            text="Paste written Casualty OPD paper text or import paper photo(s), parse into the patient queue, and match automatically by Patient Name.",
+            bg=COLORS["bg_main"],
+            fg=COLORS["text_secondary"],
+            font=(FONT_FAMILY, 9),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(2, 0))
+
+        body = tk.Frame(view, bg=COLORS["bg_main"], padx=22)
+        body.pack(fill=tk.BOTH, expand=True, pady=(0, 14))
+
+        # Card 1: Paper Input (Paste Text or Import Photos)
+        input_card = self._make_card(body, padding=14)
+        input_card.pack(fill=tk.X, pady=(0, 12))
+
+        tk.Label(
+            input_card,
+            text="1. Paste Written OPD Paper Text (1 or Multiple Patients) or Import Photo(s)",
+            bg=COLORS["card_bg"],
+            fg=COLORS["text_primary"],
+            font=(FONT_FAMILY, 10, "bold"),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(0, 6))
+
+        txt_wrap = tk.Frame(input_card, bg=COLORS["card_bg"])
+        txt_wrap.pack(fill=tk.X)
+        self.casualty_text = tk.Text(
+            txt_wrap,
+            height=6,
+            bg=COLORS["input_bg"],
+            fg=COLORS["input_fg"],
+            insertbackground=COLORS["input_fg"],
+            relief=tk.SOLID,
+            bd=1,
+            font=(FONT_FAMILY, 9),
+            wrap=tk.WORD,
+        )
+        txt_scroll = ttk.Scrollbar(txt_wrap, orient=tk.VERTICAL, command=self.casualty_text.yview)
+        self.casualty_text.configure(yscrollcommand=txt_scroll.set)
+        self.casualty_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        txt_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        in_btn_row = tk.Frame(input_card, bg=COLORS["card_bg"])
+        in_btn_row.pack(fill=tk.X, pady=(10, 0))
+
+        self._make_button(
+            in_btn_row,
+            "Import Paper Photo(s)",
+            self._on_casualty_import_photos,
+            kind="secondary",
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        self._make_button(
+            in_btn_row,
+            "Parse Papers (AI / Text)",
+            self._on_casualty_parse_papers,
+            kind="primary",
+        ).pack(side=tk.LEFT, padx=(0, 12))
+
+        self.casualty_photo_label_var = tk.StringVar(
+            value=f"{len(self.casualty_photo_paths)} photo(s) queued" if self.casualty_photo_paths else "No photos selected"
+        )
+        tk.Label(
+            in_btn_row,
+            textvariable=self.casualty_photo_label_var,
+            bg=COLORS["card_bg"],
+            fg=COLORS["text_muted"],
+            font=(FONT_FAMILY, 9),
+        ).pack(side=tk.LEFT)
+
+        # Card 2: Parsed Patient Queue Table
+        queue_card = self._make_card(body, padding=14)
+        queue_card.pack(fill=tk.BOTH, expand=True)
+
+        q_hdr = tk.Frame(queue_card, bg=COLORS["card_bg"])
+        q_hdr.pack(fill=tk.X, pady=(0, 6))
+        self.casualty_queue_title_var = tk.StringVar(value=f"2. Parsed Casualty Patient Queue ({len(self.casualty_papers)} loaded)")
+        tk.Label(
+            q_hdr,
+            textvariable=self.casualty_queue_title_var,
+            bg=COLORS["card_bg"],
+            fg=COLORS["text_primary"],
+            font=(FONT_FAMILY, 10, "bold"),
+            anchor="w",
+        ).pack(side=tk.LEFT)
+
+        tree_wrap = tk.Frame(queue_card, bg=COLORS["card_bg"])
+        tree_wrap.pack(fill=tk.BOTH, expand=True)
+
+        cols = ("name", "diagnosis", "meds", "status")
+        self.casualty_tree = ttk.Treeview(
+            tree_wrap,
+            columns=cols,
+            show="headings",
+            selectmode="browse",
+            style="Casualty.Treeview",
+            height=8,
+        )
+        self.casualty_tree.heading("name", text="Patient Name")
+        self.casualty_tree.heading("diagnosis", text="Diagnosis")
+        self.casualty_tree.heading("meds", text="Meds")
+        self.casualty_tree.heading("status", text="Match Status")
+        self.casualty_tree.column("name", width=210, anchor="w")
+        self.casualty_tree.column("diagnosis", width=210, anchor="w")
+        self.casualty_tree.column("meds", width=90, anchor="center")
+        self.casualty_tree.column("status", width=150, anchor="center")
+
+        tree_scroll = ttk.Scrollbar(tree_wrap, orient=tk.VERTICAL, command=self.casualty_tree.yview)
+        self.casualty_tree.configure(yscrollcommand=tree_scroll.set)
+        self.casualty_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        tree_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Action Bar
+        act_row = tk.Frame(queue_card, bg=COLORS["card_bg"])
+        act_row.pack(fill=tk.X, pady=(10, 0))
+
+        self._make_button(act_row, "Edit Selected", self._on_casualty_edit_selected, kind="secondary").pack(side=tk.LEFT, padx=(0, 8))
+        self._make_button(act_row, "Remove Selected", self._on_casualty_remove_selected, kind="secondary").pack(side=tk.LEFT, padx=(0, 8))
+        self._make_button(act_row, "Clear All", self._on_casualty_clear_all, kind="danger").pack(side=tk.LEFT, padx=(0, 8))
+        self._make_button(act_row, "Run Casualty Batch", self._on_casualty_run_batch, kind="batch").pack(side=tk.RIGHT)
+
+        self._refresh_casualty_tree()
+        return view
+
+    def _refresh_casualty_tree(self) -> None:
+        if not hasattr(self, "casualty_tree") or self.casualty_tree is None:
+            return
+        try:
+            for item_id in self.casualty_tree.get_children():
+                self.casualty_tree.delete(item_id)
+            for idx, rec in enumerate(self.casualty_papers):
+                name = str(rec.get("patient_name") or "")
+                diag = str(rec.get("provisional_diagnosis") or "")
+                meds_count = len(rec.get("medicines") or [])
+                status = str(rec.get("match_status") or "PENDING")
+                self.casualty_tree.insert("", tk.END, iid=str(idx), values=(name, diag, f"{meds_count} med(s)", status))
+            if hasattr(self, "casualty_queue_title_var"):
+                self.casualty_queue_title_var.set(f"2. Parsed Casualty Patient Queue ({len(self.casualty_papers)} loaded)")
+        except Exception:
+            pass
+
+    def _on_casualty_import_photos(self) -> None:
+        paths = filedialog.askopenfilenames(
+            title="Select Written Casualty OPD Paper Photo(s)",
+            filetypes=[("Image Files", "*.jpg *.jpeg *.png"), ("All Files", "*.*")],
+            parent=self.root,
+        )
+        if not paths:
+            return
+        self.casualty_photo_paths = list(paths)
+        if hasattr(self, "casualty_photo_label_var"):
+            self.casualty_photo_label_var.set(f"{len(self.casualty_photo_paths)} photo(s) selected")
+        self._gui_log(f"[Casualty] Selected {len(self.casualty_photo_paths)} OPD paper photo(s). Click 'Parse Papers (AI / Text)'.")
+
+    def _on_casualty_parse_papers(self) -> None:
+        raw_text = ""
+        if hasattr(self, "casualty_text") and self.casualty_text is not None:
+            raw_text = self.casualty_text.get("1.0", tk.END).strip()
+        photo_paths = list(self.casualty_photo_paths)
+
+        if not raw_text and not photo_paths:
+            messagebox.showinfo(
+                "Nothing to Parse",
+                "Paste written OPD paper text or click 'Import Paper Photo(s)' first.",
+                parent=self.root,
+            )
+            return
+
+        settings = dict(self.config.get("settings", {}))
+
+        def _task() -> None:
+            import casualty_paper_agent
+
+            parsed_new: List[Dict[str, Any]] = []
+            notes: List[str] = []
+
+            if raw_text:
+                recs, note = casualty_paper_agent.parse_opd_paper_text(raw_text, settings=settings, use_ai=True)
+                parsed_new.extend(recs)
+                notes.append(note)
+                self._gui_log(f"[Casualty] Text parse: {note}")
+
+            for ppath in photo_paths:
+                recs, note = casualty_paper_agent.parse_opd_paper_image(ppath, settings=settings)
+                parsed_new.extend(recs)
+                notes.append(note)
+                self._gui_log(f"[Casualty] Photo parse: {note}")
+
+            def _apply_parsed() -> None:
+                if parsed_new:
+                    self.casualty_papers.extend(parsed_new)
+                    self.casualty_photo_paths = []
+                    if hasattr(self, "casualty_photo_label_var"):
+                        self.casualty_photo_label_var.set("No photos selected")
+                    self._refresh_casualty_tree()
+                    self._show_toast("Casualty Queue Updated", f"Added {len(parsed_new)} patient paper(s).", kind="ok")
+                else:
+                    messagebox.showwarning(
+                        "No Patients Parsed",
+                        "Could not extract any patient records.\n\n" + "\n".join(notes),
+                        parent=self.root,
+                    )
+
+            self.root.after(0, _apply_parsed)
+
+        self._run_in_worker("casualty-parse", _task)
+
+    def _on_casualty_edit_selected(self) -> None:
+        sel = self.casualty_tree.selection() if hasattr(self, "casualty_tree") else ()
+        if not sel:
+            messagebox.showinfo("Select Patient", "Please select a patient row in the Casualty queue first.", parent=self.root)
+            return
+        idx = int(sel[0])
+        if idx < 0 or idx >= len(self.casualty_papers):
+            return
+        rec = self.casualty_papers[idx]
+
+        dlg = tk.Toplevel(self.root)
+        dlg.title("Edit Casualty Paper Entry")
+        dlg.configure(bg=COLORS["card_bg"])
+        dlg.geometry("460x360")
+        dlg.transient(self.root)
+        dlg.grab_set()
+
+        name_var = tk.StringVar(value=str(rec.get("patient_name") or ""))
+        diag_var = tk.StringVar(value=str(rec.get("provisional_diagnosis") or ""))
+        adv_var = tk.StringVar(value=str(rec.get("advice") or ""))
+
+        frm = tk.Frame(dlg, bg=COLORS["card_bg"], padx=16, pady=14)
+        frm.pack(fill=tk.BOTH, expand=True)
+
+        tk.Label(frm, text="Patient Name", bg=COLORS["card_bg"], fg=COLORS["text_primary"], font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(fill=tk.X)
+        tk.Entry(frm, textvariable=name_var, bg=COLORS["input_bg"], fg=COLORS["input_fg"], insertbackground=COLORS["input_fg"]).pack(fill=tk.X, pady=(2, 8))
+
+        tk.Label(frm, text="Provisional Diagnosis", bg=COLORS["card_bg"], fg=COLORS["text_primary"], font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(fill=tk.X)
+        tk.Entry(frm, textvariable=diag_var, bg=COLORS["input_bg"], fg=COLORS["input_fg"], insertbackground=COLORS["input_fg"]).pack(fill=tk.X, pady=(2, 8))
+
+        tk.Label(frm, text="Chief Complaints", bg=COLORS["card_bg"], fg=COLORS["text_primary"], font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(fill=tk.X)
+        cc_txt = tk.Text(frm, height=4, bg=COLORS["input_bg"], fg=COLORS["input_fg"], insertbackground=COLORS["input_fg"], font=(FONT_FAMILY, 9))
+        cc_txt.insert("1.0", str(rec.get("chief_complaints") or ""))
+        cc_txt.pack(fill=tk.X, pady=(2, 8))
+
+        tk.Label(frm, text="Advice", bg=COLORS["card_bg"], fg=COLORS["text_primary"], font=(FONT_FAMILY, 9, "bold"), anchor="w").pack(fill=tk.X)
+        tk.Entry(frm, textvariable=adv_var, bg=COLORS["input_bg"], fg=COLORS["input_fg"], insertbackground=COLORS["input_fg"]).pack(fill=tk.X, pady=(2, 12))
+
+        def _save_edit() -> None:
+            rec["patient_name"] = name_var.get().strip().upper()
+            rec["provisional_diagnosis"] = diag_var.get().strip().upper()
+            rec["chief_complaints"] = cc_txt.get("1.0", tk.END).strip()
+            rec["advice"] = adv_var.get().strip()
+            self._refresh_casualty_tree()
+            dlg.destroy()
+
+        btn_bar = tk.Frame(frm, bg=COLORS["card_bg"])
+        btn_bar.pack(fill=tk.X)
+        self._make_button(btn_bar, "Save Changes", _save_edit, kind="primary").pack(side=tk.RIGHT, padx=(8, 0))
+        self._make_button(btn_bar, "Cancel", dlg.destroy, kind="secondary").pack(side=tk.RIGHT)
+
+    def _on_casualty_remove_selected(self) -> None:
+        sel = self.casualty_tree.selection() if hasattr(self, "casualty_tree") else ()
+        if not sel:
+            return
+        idx = int(sel[0])
+        if 0 <= idx < len(self.casualty_papers):
+            self.casualty_papers.pop(idx)
+            self._refresh_casualty_tree()
+
+    def _on_casualty_clear_all(self) -> None:
+        self.casualty_papers = []
+        self.casualty_photo_paths = []
+        if hasattr(self, "casualty_photo_label_var"):
+            self.casualty_photo_label_var.set("No photos selected")
+        if hasattr(self, "casualty_text") and self.casualty_text is not None:
+            self.casualty_text.delete("1.0", tk.END)
+        self._refresh_casualty_tree()
+
+    def _on_casualty_run_batch(self) -> None:
+        if not self.casualty_papers:
+            messagebox.showwarning(
+                "No Casualty OPD Papers Loaded",
+                "Parse at least one Casualty OPD paper before starting a Casualty batch.",
+                parent=self.root,
+            )
+            return
+        self.dept_var.set("CASUALTY")
+        self._switch_view("dashboard")
+        self._on_run_batch()
+
     def _build_gemini_view(self, parent: tk.Widget) -> tk.Frame:
         page = tk.Frame(parent, bg=COLORS["bg_main"], padx=24, pady=20)
 
@@ -2988,15 +3320,26 @@ class ECosmoDesktopApp:
         if not self._ensure_backend_and_connected():
             return
         dept = (self.dept_var.get() or "KAUMARABHRITYA").strip().upper()
+        if dept == "CASUALTY" and not self.casualty_papers:
+            messagebox.showwarning(
+                "No Casualty OPD Papers Loaded",
+                "Please paste or import written Casualty OPD paper(s) in the 'Casualty Papers' tab first.",
+                parent=self.root,
+            )
+            self._switch_view("casualty")
+            return
         self._reset_counters()
+        c_papers = self.casualty_papers if dept == "CASUALTY" else None
 
         def _task() -> None:
             self._gui_log(f"[Supervisor] Running Single Patient (Open) — dept={dept}")
-            res = self.supervisor.run_single_open_patient(dry_run=False, department=dept)
+            res = self.supervisor.run_single_open_patient(dry_run=False, department=dept, casualty_papers=c_papers)
             self._gui_log(f"[Supervisor] Single Patient finished -> Result: {res}")
             st = "STOPPED" if str(res) == "STOPPED_BY_USER" else ("ERROR" if str(res) == "ERROR" else "OK")
             self._last_task_summary = {"status": st, "detail": f"Department: {dept}  •  Outcome: {res}"}
             self.root.after(0, self._reload_diseases_after_possible_ai_cache)
+            if dept == "CASUALTY":
+                self.root.after(0, self._refresh_casualty_tree)
 
         self._run_in_worker(
             "single-patient",
@@ -3011,13 +3354,24 @@ class ECosmoDesktopApp:
         if not self._ensure_backend_and_connected():
             return
         dept = (self.dept_var.get() or "KAUMARABHRITYA").strip().upper()
+        if dept == "CASUALTY" and not self.casualty_papers:
+            messagebox.showwarning(
+                "No Casualty OPD Papers Loaded",
+                "Please paste or import written Casualty OPD paper(s) in the 'Casualty Papers' tab first.",
+                parent=self.root,
+            )
+            self._switch_view("casualty")
+            return
         self._reset_counters()
+        c_papers = self.casualty_papers if dept == "CASUALTY" else None
 
         def _task() -> None:
             self._gui_log(f"[Supervisor] Running Dry-Run Audit (Open) — dept={dept}")
-            res = self.supervisor.run_single_open_patient(dry_run=True, department=dept)
+            res = self.supervisor.run_single_open_patient(dry_run=True, department=dept, casualty_papers=c_papers)
             self._gui_log(f"[Supervisor] Dry-Run Audit finished -> Result: {res}")
             self._last_task_summary = {"status": "OK", "detail": f"Dry-Run Audit ({dept}) finished -> {res}"}
+            if dept == "CASUALTY":
+                self.root.after(0, self._refresh_casualty_tree)
 
         self._run_in_worker(
             "dry-run",
@@ -3062,7 +3416,16 @@ class ECosmoDesktopApp:
             start_row = 1
         is_dry = bool(self.batch_dry_run_var.get())
         auto_setup = bool(self.auto_setup_var.get()) or (opd_date is not None)
+        if dept == "CASUALTY" and not self.casualty_papers:
+            messagebox.showwarning(
+                "No Casualty OPD Papers Loaded",
+                "Please paste or import written Casualty OPD paper(s) in the 'Casualty Papers' tab first.",
+                parent=self.root,
+            )
+            self._switch_view("casualty")
+            return
         self._reset_counters()
+        c_papers = self.casualty_papers if dept == "CASUALTY" else None
 
         def _task() -> None:
             cd_sec = 1 if SPEED_MODES.get(self.speed_mode_var.get(), 0.45) < 1.0 else 3
@@ -3074,7 +3437,10 @@ class ECosmoDesktopApp:
                 department=dept,
                 auto_setup_opd=auto_setup,
                 start_row=start_row,
+                casualty_papers=c_papers,
             )
+            if dept == "CASUALTY":
+                self.root.after(0, self._refresh_casualty_tree)
             if isinstance(stats, dict):
                 stopped_n = int(stats.get("STOPPED_BY_USER", 0))
                 err_n = int(stats.get("ERROR", 0))

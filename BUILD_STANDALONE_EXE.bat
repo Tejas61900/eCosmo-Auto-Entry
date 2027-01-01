@@ -1,9 +1,9 @@
 @echo off
-title Build e-CosmoHealth Auto Entry v3.4.3 (.exe)
+title Build e-CosmoHealth Auto Entry v3.5.0 (.exe)
 cd /d "%~dp0"
 
 echo ========================================================
-echo   e-CosmoHealth Auto Entry v3.4.3 - Standalone .exe Builder
+echo   e-CosmoHealth Auto Entry v3.5.0 - Standalone .exe Builder
 echo ========================================================
 echo.
 
@@ -42,7 +42,7 @@ if not exist "ecosmo_gui_app.py" (
 
 echo.
 echo [3/4] Compiling standalone Windows executable (this may take 1-2 minutes)...
-python -m PyInstaller --noconfirm --onefile --windowed --name "eCosmoAutoEntry_v3.4.3" --icon "app_icon.ico" --hidden-import=pywinauto --hidden-import=pywinauto.controls --hidden-import=pyperclip --hidden-import=pyautogui --hidden-import=gemini_clinical_agent --hidden-import=template_creator --hidden-import=ecosmo_auto_entry ecosmo_gui_app.py
+python -m PyInstaller --noconfirm --onefile --windowed --name "eCosmoAutoEntry_v3.5.0" --icon "app_icon.ico" --hidden-import=pywinauto --hidden-import=pywinauto.controls --hidden-import=pyperclip --hidden-import=pyautogui --hidden-import=gemini_clinical_agent --hidden-import=casualty_paper_agent --hidden-import=template_creator --hidden-import=ecosmo_auto_entry ecosmo_gui_app.py
 if errorlevel 1 (
     echo.
     echo [ERROR] PyInstaller build failed. Review the error output above.
@@ -60,11 +60,11 @@ echo.
 echo ========================================================
 echo   BUILD SUCCESSFUL!
 echo ========================================================
-echo   Portable EXE : %~dp0dist\eCosmoAutoEntry_v3.4.3.exe
+echo   Portable EXE : %~dp0dist\eCosmoAutoEntry_v3.5.0.exe
 echo   Data Files   : disease_data.json, templates_to_create.json, app_icon.ico
 echo.
 echo   You can copy the entire dist\ folder to any Windows PC
-echo   and double-click eCosmoAutoEntry_v3.4.3.exe directly.
+echo   and double-click eCosmoAutoEntry_v3.5.0.exe directly.
 echo ========================================================
 echo.
 
